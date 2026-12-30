@@ -1,6 +1,6 @@
 "use strict";
 
-const SUPABASE_URL = "https://supabase.co";
+const SUPABASE_URL = "https://osuakobnvairepgxkomi.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_cjwRcuGKzGAQHXqI4nYN2w_xXoTYIu-";
 
 export const supabaseClient = window.supabase
