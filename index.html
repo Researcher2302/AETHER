@@ -349,6 +349,30 @@
             <p class="form-feedback" id="settings-feedback" role="status" aria-live="polite"></p>
             <button class="primary-button form-submit" type="submit">Save preferences</button>
           </form>
+          <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.12); margin: 1.25rem 0;" />
+          <div id="cloud-sync-section">
+            <p class="eyebrow">Cloud Sync (Phone &amp; Laptop)</p>
+            <p class="form-feedback" id="sync-status-text">Not signed in — data is saved on this device only.</p>
+            <form id="cloud-auth-form">
+              <label class="form-field" for="sync-email-input">
+                Email
+                <input id="sync-email-input" type="email" placeholder="you@example.com" required />
+              </label>
+              <label class="form-field" for="sync-password-input">
+                Password
+                <input id="sync-password-input" type="password" minlength="6" placeholder="At least 6 characters" required />
+              </label>
+              <p class="form-feedback" id="sync-auth-feedback" role="status" aria-live="polite"></p>
+              <div class="review-actions" id="sync-signed-out-actions">
+                <button class="secondary-button" type="button" id="sync-signup-button">Create account</button>
+                <button class="primary-button" type="submit" id="sync-signin-button">Sign in &amp; sync</button>
+              </div>
+              <div class="review-actions" id="sync-signed-in-actions" hidden>
+                <button class="secondary-button" type="button" id="sync-now-button">Sync now</button>
+                <button class="secondary-button" type="button" id="sync-signout-button">Sign out</button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
 
@@ -454,6 +478,8 @@
       </div>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script type="module" src="./js/sync.js"></script>
     <script type="module" src="./js/app.js"></script>
   </body>
 </html>

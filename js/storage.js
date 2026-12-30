@@ -1,5 +1,12 @@
 "use strict";
 
+const SUPABASE_URL = "https://supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_cjwRcuGKzGAQHXqI4nYN2w_xXoTYIu-";
+
+export const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
 const TIMER_STORAGE_KEY = "aether.timer.v1";
 const DEFAULT_SETTINGS = {
   dailyFocusTargetHours: 10,
@@ -86,6 +93,47 @@ export function loadTimerData() {
 export function saveTimerData(data) {
   window.localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(data));
   window.dispatchEvent(new Event("aether:timer-data-changed"));
+  pushStateToCloud(data).catch((error) => {
+    console.error("Cloud sync error:", error instanceof Error ? error.message : error);
+  });
+}
+
+async function pushStateToCloud(data) {
+  if (!supabaseClient) return;
+  const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!session?.user) return;
+
+  const { error } = await supabaseClient.from("aether_state").upsert({
+    user_id: session.user.id,
+    data,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function pullStateFromCloud() {
+  if (!supabaseClient) throw new Error("Supabase is not configured.");
+  const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!session?.user) return false;
+
+  const { data: row, error } = await supabaseClient
+    .from("aether_state")
+    .select("data")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  if (row?.data) {
+    window.localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(row.data));
+    window.dispatchEvent(new Event("aether:timer-data-changed"));
+  } else {
+    // First time signing in: upload existing local data to the cloud
+    await pushStateToCloud(loadTimerData());
+  }
+  return true;
 }
 
 export function isValidActiveSession(session) {
