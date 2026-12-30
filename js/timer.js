@@ -1,0 +1,449 @@
+"use strict";
+
+import { loadTimerData, saveTimerData } from "./storage.js";
+
+const SUBJECTS = ["Physics", "Chemistry", "Biology", "Mathematics"];
+const LONG_SESSION_REVIEW_MS = 12 * 60 * 60 * 1000;
+const DISPLAY_REFRESH_MS = 250;
+
+const elements = {
+  status: document.getElementById("timer-status"),
+  display: document.getElementById("timer-display"),
+  subjectGrid: document.getElementById("subject-grid"),
+  subjectButtons: [...document.querySelectorAll(".subject-button")],
+  startButton: document.getElementById("start-button"),
+  pauseButton: document.getElementById("pause-button"),
+  resumeButton: document.getElementById("resume-button"),
+  finishButton: document.getElementById("finish-button"),
+  feedback: document.getElementById("timer-feedback"),
+  reviewModal: document.getElementById("timer-review-modal"),
+  reviewSummary: document.getElementById("timer-review-summary"),
+  reviewNotice: document.getElementById("timer-review-notice"),
+  keepSessionButton: document.getElementById("keep-session-button"),
+  saveSessionButton: document.getElementById("save-session-button"),
+};
+
+let data;
+let selectedSubject = "";
+let completedSession = null;
+let timerInterval = null;
+let storageAvailable = true;
+
+export function initTimer() {
+  try {
+    data = loadTimerData();
+    reviewLongRunningSession();
+  } catch (error) {
+    storageAvailable = false;
+    console.error(error);
+    elements.feedback.textContent = `${error.message} Timer controls are unavailable.`;
+    disableControls();
+    return;
+  }
+
+  elements.subjectButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (data.activeSession) return;
+      selectedSubject = button.dataset.subject;
+      setFeedback("");
+      renderTimer();
+    });
+  });
+
+  elements.startButton.addEventListener("click", startSession);
+  elements.pauseButton.addEventListener("click", pauseSession);
+  elements.resumeButton.addEventListener("click", resumeSession);
+  elements.finishButton.addEventListener("click", finishSession);
+  elements.saveSessionButton.addEventListener("click", saveReviewedSession);
+  elements.keepSessionButton.addEventListener("click", keepSessionPaused);
+
+  elements.reviewModal.addEventListener("click", (event) => {
+    if (event.target === elements.reviewModal) keepSessionPaused();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !elements.reviewModal.hidden) keepSessionPaused();
+  });
+
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  document.addEventListener("resume", refreshFromPersistedState);
+  window.addEventListener("pageshow", refreshFromPersistedState);
+  window.addEventListener("focus", refreshFromPersistedState);
+  window.addEventListener("storage", handleStorageChange);
+  window.addEventListener("aether:timer-data-changed", refreshFromPersistedState);
+  renderTimer();
+  if (data.activeSession?.status === "review") showReviewDialog();
+
+  timerInterval = window.setInterval(refreshTimer, DISPLAY_REFRESH_MS);
+}
+
+function startSession() {
+  if (!storageAvailable) return;
+  if (!SUBJECTS.includes(selectedSubject)) {
+    setFeedback("Choose a subject before starting.");
+    return;
+  }
+
+  try {
+    const latestData = loadTimerData();
+    if (latestData.activeSession) {
+      data = latestData;
+      setFeedback("A focus session is already active in this browser.");
+      renderTimer();
+      return;
+    }
+
+    const now = Date.now();
+    const nextData = {
+      ...latestData,
+      activeSession: {
+        id: createSessionId(),
+        subject: selectedSubject,
+        startedAt: now,
+        status: "running",
+        pausedAt: null,
+        pauses: [],
+        reviewEndedAt: null,
+        reviewReason: null,
+      },
+    };
+    saveTimerData(nextData);
+    data = nextData;
+    setFeedback("");
+    renderTimer();
+  } catch (error) {
+    reportStorageError(error);
+  }
+}
+
+function pauseSession() {
+  const session = data.activeSession;
+  if (!session || session.status !== "running") return;
+
+  const now = Date.now();
+  if (now < session.startedAt) {
+    setFeedback("The device clock changed unexpectedly. The session was not modified.");
+    return;
+  }
+
+  const nextSession = copySession(session);
+  nextSession.status = "paused";
+  nextSession.pausedAt = now;
+  nextSession.pauses.push({ startedAt: now, endedAt: null });
+  persistAndRender({ ...data, activeSession: nextSession });
+}
+
+function resumeSession() {
+  const session = data.activeSession;
+  if (!session || session.status !== "paused") return;
+
+  const now = Date.now();
+  const openPause = session.pauses[session.pauses.length - 1];
+  if (!openPause || openPause.endedAt !== null || now < openPause.startedAt) {
+    setFeedback("The saved pause state is invalid. Your session data was preserved.");
+    return;
+  }
+
+  const nextSession = copySession(session);
+  nextSession.pauses[nextSession.pauses.length - 1].endedAt = now;
+  nextSession.pausedAt = null;
+  nextSession.status = "running";
+  persistAndRender({ ...data, activeSession: nextSession });
+}
+
+function finishSession() {
+  const session = data.activeSession;
+  if (!session || !["running", "paused"].includes(session.status)) return;
+
+  const now = Date.now();
+  if (now < session.startedAt) {
+    setFeedback("The device clock changed unexpectedly. The session was not modified.");
+    return;
+  }
+
+  const nextSession = copySession(session);
+  nextSession.status = "review";
+  nextSession.reviewEndedAt = now;
+  nextSession.reviewReason = null;
+  if (persistAndRender({ ...data, activeSession: nextSession })) showReviewDialog();
+}
+
+function reviewLongRunningSession() {
+  const session = data.activeSession;
+  if (!session || session.status !== "running") return;
+
+  const elapsed = getFocusedDuration(session, Date.now());
+  if (elapsed < LONG_SESSION_REVIEW_MS) return;
+
+  const nextSession = copySession(session);
+  nextSession.status = "review";
+  nextSession.reviewEndedAt = Date.now();
+  nextSession.reviewReason = "long-running";
+  const nextData = { ...data, activeSession: nextSession };
+  saveTimerData(nextData);
+  data = nextData;
+}
+
+function saveReviewedSession() {
+  let latestData;
+  try {
+    latestData = loadTimerData();
+  } catch (error) {
+    reportStorageError(error);
+    return;
+  }
+
+  const session = latestData.activeSession;
+  if (!session || session.status !== "review") return;
+
+  const endedAt = session.reviewEndedAt;
+  const durationMs = getFocusedDuration(session, endedAt);
+  if (!Number.isFinite(durationMs) || durationMs < 0 || endedAt < session.startedAt) {
+    setFeedback("This session has invalid timestamps and was not saved.");
+    return;
+  }
+
+  if (latestData.completedSessions.some((item) => item.id === session.id)) {
+    data = latestData;
+    closeReviewDialog();
+    completedSession = latestData.completedSessions.find((item) => item.id === session.id);
+    setFeedback("This session was already saved; no duplicate was created.");
+    renderTimer();
+    return;
+  }
+
+  if (data.activeSession?.id !== session.id) {
+    reportStorageError(new Error("This session was already saved; no duplicate was created."));
+    return;
+  }
+
+  const completed = {
+    id: session.id,
+    subject: session.subject,
+    startedAt: session.startedAt,
+    endedAt,
+    durationMs,
+    pauses: session.pauses.map((pause) => ({ ...pause })),
+    interruptions: Array.isArray(session.interruptions)
+      ? session.interruptions.map((interruption) => ({ ...interruption }))
+      : [],
+    source: "timer",
+  };
+
+  const nextData = {
+    ...latestData,
+    activeSession: null,
+    completedSessions: [...latestData.completedSessions, completed],
+  };
+
+  try {
+    saveTimerData(nextData);
+    data = nextData;
+    completedSession = completed;
+    selectedSubject = "";
+    closeReviewDialog();
+    setFeedback(`${completed.subject} session saved.`);
+    renderTimer();
+  } catch (error) {
+    reportStorageError(error);
+  }
+}
+
+function keepSessionPaused() {
+  const session = data.activeSession;
+  if (!session || session.status !== "review") {
+    closeReviewDialog();
+    return;
+  }
+
+  const nextSession = copySession(session);
+  if (nextSession.pausedAt === null) {
+    nextSession.pausedAt = nextSession.reviewEndedAt;
+    nextSession.pauses.push({ startedAt: nextSession.reviewEndedAt, endedAt: null });
+  }
+
+  nextSession.status = "paused";
+  nextSession.reviewEndedAt = null;
+  nextSession.reviewReason = null;
+  if (!persistAndRender({ ...data, activeSession: nextSession })) return;
+  closeReviewDialog();
+  setFeedback("Session kept paused. Resume it or finish it when ready.");
+}
+
+function showReviewDialog() {
+  const session = data.activeSession;
+  if (!session || session.status !== "review") return;
+
+  const durationMs = getFocusedDuration(session, session.reviewEndedAt);
+  elements.reviewSummary.textContent =
+    `${session.subject} · ${formatDuration(durationMs)} of focused time`;
+  elements.reviewNotice.hidden = session.reviewReason !== "long-running";
+  if (session.reviewReason === "long-running") {
+    elements.reviewNotice.textContent =
+      "This session ran for an unusually long time. Review the duration before saving; keeping it paused will preserve the session without adding more time.";
+  }
+  const shouldFocusDialog = elements.reviewModal.hidden;
+  elements.reviewModal.hidden = false;
+  if (shouldFocusDialog) elements.saveSessionButton.focus();
+}
+
+function closeReviewDialog() {
+  elements.reviewModal.hidden = true;
+}
+
+function refreshTimer() {
+  if (!storageAvailable || !data) return;
+
+  const session = data.activeSession;
+  if (session?.status === "running") {
+    const elapsed = getFocusedDuration(session, Date.now());
+    if (elapsed >= LONG_SESSION_REVIEW_MS) {
+      const nextSession = copySession(session);
+      nextSession.status = "review";
+      nextSession.reviewEndedAt = Date.now();
+      nextSession.reviewReason = "long-running";
+      const nextData = { ...data, activeSession: nextSession };
+      try {
+        saveTimerData(nextData);
+        data = nextData;
+        showReviewDialog();
+      } catch (error) {
+        reportStorageError(error);
+      }
+    }
+  }
+
+  renderTimer();
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === "visible") {
+    refreshFromPersistedState();
+  } else {
+    refreshTimer();
+  }
+}
+
+function refreshFromPersistedState() {
+  if (!storageAvailable) return;
+
+  try {
+    data = loadTimerData();
+    if (data.activeSession?.status === "review") {
+      showReviewDialog();
+    } else {
+      closeReviewDialog();
+    }
+    refreshTimer();
+  } catch (error) {
+    reportStorageError(error);
+  }
+}
+
+function handleStorageChange(event) {
+  if (event.key !== "aether.timer.v1") return;
+
+  refreshFromPersistedState();
+}
+
+function persistAndRender(nextData) {
+  try {
+    saveTimerData(nextData);
+    data = nextData;
+    setFeedback("");
+    renderTimer();
+    return true;
+  } catch (error) {
+    reportStorageError(error);
+    return false;
+  }
+}
+
+function renderTimer() {
+  const session = data.activeSession;
+  const subjectGridDisabled = Boolean(session);
+
+  elements.subjectButtons.forEach((button) => {
+    button.disabled = subjectGridDisabled;
+    button.setAttribute("aria-pressed", String(button.dataset.subject === selectedSubject));
+  });
+
+  elements.startButton.hidden = Boolean(session);
+  elements.pauseButton.hidden = session?.status !== "running";
+  elements.resumeButton.hidden = session?.status !== "paused";
+  elements.finishButton.hidden = !session || !["running", "paused"].includes(session.status);
+  elements.startButton.disabled = !selectedSubject || !storageAvailable;
+
+  if (session?.status === "running") {
+    elements.status.textContent = `${session.subject} · Running`;
+    elements.display.textContent = formatDuration(getFocusedDuration(session, Date.now()));
+  } else if (session?.status === "paused") {
+    elements.status.textContent = `${session.subject} · Paused`;
+    elements.display.textContent = formatDuration(getFocusedDuration(session, Date.now()));
+  } else if (session?.status === "review") {
+    elements.status.textContent = `${session.subject} · Awaiting review`;
+    elements.display.textContent = formatDuration(getFocusedDuration(session, session.reviewEndedAt));
+  } else if (completedSession) {
+    elements.status.textContent = `${completedSession.subject} · Completed`;
+    elements.display.textContent = formatDuration(completedSession.durationMs);
+  } else {
+    elements.status.textContent = selectedSubject ? `${selectedSubject} · Ready` : "Choose a subject";
+    elements.display.textContent = "00:00:00";
+  }
+}
+
+function getFocusedDuration(session, timestamp) {
+  // Recalculate from persisted timestamps; display refreshes never increment elapsed time.
+  if (!Number.isFinite(timestamp) || timestamp < session.startedAt) return 0;
+  let pausedDuration = 0;
+  for (const pause of session.pauses) {
+    const pauseEnd = pause.endedAt === null ? timestamp : Math.min(pause.endedAt, timestamp);
+    if (pauseEnd < pause.startedAt) return 0;
+    pausedDuration += pauseEnd - pause.startedAt;
+  }
+  return Math.max(0, timestamp - session.startedAt - pausedDuration);
+}
+
+function copySession(session) {
+  return {
+    ...session,
+    pauses: session.pauses.map((pause) => ({ ...pause })),
+    interruptions: Array.isArray(session.interruptions)
+      ? session.interruptions.map((interruption) => ({ ...interruption }))
+      : [],
+  };
+}
+
+function formatDuration(durationMs) {
+  const totalSeconds = Math.floor(Math.max(0, durationMs) / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":");
+}
+
+function createSessionId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function setFeedback(message) {
+  elements.feedback.textContent = message;
+}
+
+function disableControls() {
+  [
+    ...elements.subjectButtons,
+    elements.startButton,
+    elements.pauseButton,
+    elements.resumeButton,
+    elements.finishButton,
+  ].forEach((button) => {
+    button.disabled = true;
+  });
+}
+
+function reportStorageError(error) {
+  console.error(error);
+  setFeedback(`${error.message} Your saved session data was preserved.`);
+}

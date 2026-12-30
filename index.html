@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#08111f" />
+    <meta
+      name="description"
+      content="AETHER - a cosmic focus tracker for personal study sessions."
+    />
+    <title>AETHER</title>
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <button class="wordmark" type="button" data-route="home" aria-label="Open Home">
+          AETHER
+        </button>
+
+        <nav class="desktop-nav" aria-label="Main navigation">
+          <button class="nav-item is-active" type="button" data-route="home">
+            Home
+          </button>
+          <button class="nav-item" type="button" data-route="analytics">
+            Analytics
+          </button>
+          <button class="nav-item" type="button" data-route="universe">
+            Universe
+          </button>
+          <button class="nav-item" type="button" data-route="history">
+            History
+          </button>
+        </nav>
+
+        <button class="icon-button" type="button" id="settings-button" aria-label="Open settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />
+            <path d="M19.43 12.98c.04-.32.07-.65.07-.98s-.02-.66-.07-.98l2.11-1.65-2-3.46-2.49 1a7.9 7.9 0 0 0-1.69-.98L15 3.32h-4l-.36 2.61c-.61.25-1.18.58-1.69.98l-2.49-1-2 3.46 2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65 2 3.46 2.49-1c.51.4 1.08.73 1.69.98l.36 2.61h4l.36-2.61a7.9 7.9 0 0 0 1.69-.98l2.49 1 2-3.46-2.11-1.65Z" />
+          </svg>
+        </button>
+      </header>
+
+      <main class="main-content" id="main-content">
+        <section class="view is-active" id="home-view" data-view="home">
+          <div class="home-grid">
+            <article class="panel universe-preview">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Universe</p>
+                  <h1 data-universe-stage-name>First Light</h1>
+                </div>
+                <button class="text-button" type="button" data-route="universe">
+                  Explore
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+
+              <div class="cosmic-preview cosmic-visual" data-universe-visual role="img" aria-label="First Light universe"></div>
+
+              <div class="lifetime-row">
+                <span>Lifetime focus</span>
+                <strong data-universe-lifetime>0h 00m</strong>
+              </div>
+              <div class="progress-track" data-universe-progress-track role="progressbar" aria-label="Progress to next universe milestone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="progress-fill" data-universe-progress style="width: 0%"></div>
+              </div>
+              <p class="progress-caption" data-universe-progress-caption>0h of 5h to Star Formation</p>
+            </article>
+
+            <article class="panel daily-panel">
+              <p class="eyebrow">Today</p>
+              <div class="daily-total">
+                <strong data-today-total>0h 00m</strong>
+                <span>of <span data-daily-target>10h</span> target</span>
+              </div>
+              <div class="progress-track" data-daily-progress-track role="progressbar" aria-label="Today's focus target progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="progress-fill" data-daily-progress style="width: 0%"></div>
+              </div>
+              <p class="progress-caption" data-daily-progress-caption>0% complete</p>
+              <div class="home-streak">
+                <span>Current streak</span>
+                <strong id="home-current-streak">0 days</strong>
+              </div>
+            </article>
+
+            <article class="panel quick-stat">
+              <p class="eyebrow">Today</p>
+              <strong data-today-total>0h 00m</strong>
+              <span>Focus time</span>
+            </article>
+
+            <article class="panel quick-stat">
+              <p class="eyebrow">This week</p>
+              <strong data-stat-week>0h 00m</strong>
+              <span>Focus time</span>
+            </article>
+
+            <article class="panel quick-stat">
+              <p class="eyebrow">Lifetime</p>
+              <strong data-stat-lifetime>0h 00m</strong>
+              <span>Accumulated</span>
+            </article>
+
+            <article class="panel timer-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Focus timer</p>
+                  <h2 id="timer-status">Choose a subject</h2>
+                </div>
+              </div>
+
+              <div class="timer-display" id="timer-display" aria-live="polite">00:00:00</div>
+
+              <div class="subject-grid" id="subject-grid" aria-label="Choose a subject">
+                <button type="button" class="subject-button" data-subject="Physics">Physics</button>
+                <button type="button" class="subject-button" data-subject="Chemistry">Chemistry</button>
+                <button type="button" class="subject-button" data-subject="Biology">Biology</button>
+                <button type="button" class="subject-button" data-subject="Mathematics">Mathematics</button>
+              </div>
+
+              <div class="timer-actions" id="timer-actions">
+                <button type="button" class="primary-button" id="start-button" disabled>Start</button>
+                <button type="button" class="secondary-button" id="pause-button" hidden>Pause</button>
+                <button type="button" class="primary-button" id="resume-button" hidden>Resume</button>
+                <button type="button" class="secondary-button" id="finish-button" hidden>Finish</button>
+              </div>
+              <p class="timer-feedback" id="timer-feedback" role="status" aria-live="polite"></p>
+            </article>
+
+            <article class="panel horizon-panel">
+              <div class="panel-heading">
+                <p class="eyebrow">The Horizon</p>
+                <button class="icon-button small" type="button" aria-label="Add milestone" id="add-milestone-button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+              </div>
+              <div class="horizon-list" id="horizon-list"></div>
+              <p class="progress-caption horizon-limit" id="horizon-limit" hidden></p>
+            </article>
+
+            <article class="panel recent-panel">
+              <div class="panel-heading">
+                <p class="eyebrow">Recent activity</p>
+                <button class="text-button" type="button" data-route="history">
+                  View all
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+              <div class="recent-list" id="recent-session-list">
+                <div class="empty-state">No completed sessions yet.</div>
+              </div>
+            </article>
+          </div>
+          <p class="dashboard-feedback" id="dashboard-feedback" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <section class="view" id="analytics-view" data-view="analytics" hidden>
+          <div class="section-heading">
+            <p class="eyebrow">Your rhythm</p>
+            <h1>Analytics</h1>
+            <p class="section-description">A gentle look at the time you’ve made for learning.</p>
+          </div>
+          <div class="analytics-summary">
+            <article class="panel analytics-stat">
+              <p class="eyebrow">Today</p>
+              <strong id="analytics-daily-time">0h 00m</strong>
+              <span id="analytics-daily-count">0 sessions</span>
+            </article>
+            <article class="panel analytics-stat">
+              <p class="eyebrow">This week</p>
+              <strong id="analytics-weekly-time">0h 00m</strong>
+              <span id="analytics-weekly-count">0 sessions</span>
+            </article>
+            <article class="panel analytics-stat">
+              <p class="eyebrow">This month</p>
+              <strong id="analytics-monthly-time">0h 00m</strong>
+              <span id="analytics-monthly-count">0 sessions</span>
+            </article>
+          </div>
+
+          <div class="analytics-layout">
+            <article class="panel analytics-chart-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Daily focus</p>
+                  <h2>Last 7 days</h2>
+                </div>
+              </div>
+              <div
+                class="analytics-chart"
+                id="analytics-weekly-chart"
+                role="group"
+                aria-label="Daily focus for the last seven days"
+              ></div>
+            </article>
+
+            <article class="panel analytics-streak-panel">
+              <p class="eyebrow">Your rhythm</p>
+              <div class="streak-metrics">
+                <div>
+                  <span>Current streak</span>
+                  <strong id="analytics-current-streak">0 days</strong>
+                </div>
+                <div>
+                  <span>Longest streak</span>
+                  <strong id="analytics-best-streak">0 days</strong>
+                </div>
+              </div>
+              <p class="progress-caption" id="analytics-streak-caption"></p>
+            </article>
+
+            <article class="panel analytics-subject-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">This month</p>
+                  <h2>Focus by subject</h2>
+                </div>
+              </div>
+              <div class="analytics-subject-breakdown" id="analytics-subject-breakdown"></div>
+            </article>
+          </div>
+          <article class="panel achievements-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Milestones</p>
+                <h2>Achievements</h2>
+              </div>
+              <strong class="achievement-total" id="achievement-total">0 of 10 unlocked</strong>
+            </div>
+            <div class="achievement-grid" id="achievement-grid"></div>
+          </article>
+          <p class="analytics-feedback" id="analytics-feedback" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <section class="view" id="universe-view" data-view="universe" hidden>
+          <div class="section-heading">
+            <p class="eyebrow">Lifetime</p>
+            <h1>Your Universe</h1>
+          </div>
+          <div class="universe-stage">
+            <div class="stage-cosmos cosmic-visual" data-universe-visual role="img" aria-label="First Light universe"></div>
+            <div class="stage-details">
+              <p class="eyebrow">Current stage</p>
+              <h2 data-universe-stage-name>First Light</h2>
+              <strong data-universe-lifetime>0h 00m accumulated</strong>
+              <div class="progress-track" data-universe-progress-track role="progressbar" aria-label="Progress to next universe milestone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="progress-fill" data-universe-progress style="width: 0%"></div>
+              </div>
+              <p class="progress-caption" data-universe-progress-caption>0h of 5h to Star Formation</p>
+            </div>
+          </div>
+          <section class="panel cosmic-timeline-panel" aria-labelledby="cosmic-timeline-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Your history</p>
+                <h2 id="cosmic-timeline-title">Cosmic Timeline</h2>
+              </div>
+            </div>
+            <ol class="cosmic-timeline" id="cosmic-timeline"></ol>
+            <p class="empty-state timeline-empty" id="cosmic-timeline-empty">
+              Your universe milestones will appear here as it grows.
+            </p>
+            <p class="timeline-feedback" id="cosmic-timeline-feedback" role="status" aria-live="polite" hidden></p>
+          </section>
+          <section class="panel celestial-collection-panel" aria-labelledby="celestial-collection-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Discoveries</p>
+                <h2 id="celestial-collection-title">Celestial Collection</h2>
+              </div>
+              <strong class="collection-total" id="collection-total">0 of 8 collected</strong>
+            </div>
+            <p class="collection-description">Objects are discovered as your universe reaches new milestones.</p>
+            <div class="celestial-collection-grid" id="celestial-collection-grid"></div>
+          </section>
+        </section>
+
+        <section class="view" id="history-view" data-view="history" hidden>
+          <div class="section-heading">
+            <p class="eyebrow">Record</p>
+            <h1>History</h1>
+            <p class="section-description">Review and correct your completed focus sessions.</p>
+          </div>
+          <section class="panel history-panel" aria-label="Completed sessions">
+            <div class="history-list" id="history-list" aria-live="polite"></div>
+            <p class="history-feedback" id="history-feedback" role="status" aria-live="polite" hidden></p>
+          </section>
+        </section>
+      </main>
+
+      <nav class="mobile-nav" aria-label="Mobile navigation">
+        <button class="mobile-nav-item is-active" type="button" data-route="home">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 11.5 12 4l9 7.5V21h-6v-6H9v6H3Z" />
+          </svg>
+          <span>Home</span>
+        </button>
+        <button class="mobile-nav-item" type="button" data-route="analytics">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20V10h4v10Zm6 0V4h4v16Zm6 0v-7h4v7Z" />
+          </svg>
+          <span>Analytics</span>
+        </button>
+        <button class="mobile-nav-item" type="button" data-route="universe">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>Universe</span>
+        </button>
+        <button class="mobile-nav-item" type="button" data-route="history">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5M12 7v5l3 2" />
+          </svg>
+          <span>History</span>
+        </button>
+      </nav>
+
+      <div class="modal-backdrop" id="settings-modal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Preferences</p>
+              <h2 id="settings-title">Settings</h2>
+            </div>
+            <button class="icon-button small" type="button" id="close-settings-button" aria-label="Close settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <form id="daily-target-form">
+            <label class="form-field" for="daily-target-input">
+              Daily focus target
+              <span>Hours per calendar day</span>
+              <input id="daily-target-input" name="dailyTarget" type="number" min="0.25" max="24" step="0.25" required />
+            </label>
+            <label class="deep-focus-setting" for="deep-focus-toggle">
+              <input id="deep-focus-toggle" name="deepFocusEnabled" type="checkbox" />
+              <span>
+                <strong>Deep Focus monitoring</strong>
+                <span>Record when this page is hidden during a running session. The timer will not pause.</span>
+              </span>
+            </label>
+            <p class="form-feedback" id="settings-feedback" role="status" aria-live="polite"></p>
+            <button class="primary-button form-submit" type="submit">Save preferences</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="milestone-modal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="milestone-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">The Horizon</p>
+              <h2 id="milestone-title">Add a milestone</h2>
+            </div>
+            <button class="icon-button small" type="button" id="close-milestone-button" aria-label="Close milestone form">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <form id="milestone-form">
+            <label class="form-field" for="milestone-name-input">
+              Milestone name
+              <input id="milestone-name-input" name="milestoneName" type="text" maxlength="60" required />
+            </label>
+            <label class="form-field" for="milestone-date-input">
+              Target date
+              <input id="milestone-date-input" name="targetDate" type="date" required />
+            </label>
+            <p class="form-feedback" id="milestone-feedback" role="status" aria-live="polite"></p>
+            <div class="review-actions">
+              <button class="secondary-button" type="button" id="cancel-milestone-button">Cancel</button>
+              <button class="primary-button" type="submit">Save milestone</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="timer-review-modal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="timer-review-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Session review</p>
+              <h2 id="timer-review-title">Save this focus session?</h2>
+            </div>
+          </div>
+          <p class="review-summary" id="timer-review-summary"></p>
+          <p class="review-notice" id="timer-review-notice" hidden></p>
+          <div class="review-actions">
+            <button type="button" class="secondary-button" id="keep-session-button">Keep paused</button>
+            <button type="button" class="primary-button" id="save-session-button">Save session</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="session-edit-modal" hidden>
+        <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="session-edit-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Session history</p>
+              <h2 id="session-edit-title">Edit session</h2>
+            </div>
+            <button class="icon-button small" type="button" id="close-session-edit-button" aria-label="Close session editor">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <form id="session-edit-form">
+            <label class="form-field" for="session-subject-input">
+              Subject
+              <select id="session-subject-input" name="subject" required>
+                <option value="">Choose a subject</option>
+                <option value="Physics">Physics</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Biology">Biology</option>
+                <option value="Mathematics">Mathematics</option>
+              </select>
+            </label>
+            <div class="session-time-fields">
+              <label class="form-field" for="session-start-input">
+                Started
+                <input id="session-start-input" name="startedAt" type="datetime-local" step="0.001" required />
+              </label>
+              <label class="form-field" for="session-end-input">
+                Finished
+                <input id="session-end-input" name="endedAt" type="datetime-local" step="0.001" required />
+              </label>
+            </div>
+            <div class="pause-editor-heading">
+              <div>
+                <h3>Pause intervals</h3>
+                <p>Pauses are excluded from focused duration.</p>
+              </div>
+              <button class="secondary-button pause-add-button" type="button" id="add-pause-button">Add pause</button>
+            </div>
+            <div class="pause-editor-list" id="pause-editor-list"></div>
+            <p class="history-interruption-note" id="history-interruption-note" hidden></p>
+            <output class="history-duration-preview" id="session-duration-preview">Focused duration: —</output>
+            <p class="form-feedback" id="session-edit-feedback" role="status" aria-live="polite"></p>
+            <div class="review-actions">
+              <button class="secondary-button" type="button" id="cancel-session-edit-button">Cancel</button>
+              <button class="primary-button" type="submit">Save changes</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
