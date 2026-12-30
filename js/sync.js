@@ -1,6 +1,6 @@
 "use strict";
 
-import { pullStateFromCloud, supabaseClient } from "./storage.js";
+import { supabaseClient, pullStateFromCloud } from "./storage.js";
 
 const authForm = document.getElementById("cloud-auth-form");
 const emailInput = document.getElementById("sync-email-input");
@@ -9,121 +9,80 @@ const statusText = document.getElementById("sync-status-text");
 const feedbackText = document.getElementById("sync-auth-feedback");
 const signedOutActions = document.getElementById("sync-signed-out-actions");
 const signedInActions = document.getElementById("sync-signed-in-actions");
-const signupButton = document.getElementById("sync-signup-button");
-const signinButton = document.getElementById("sync-signin-button");
-const syncNowButton = document.getElementById("sync-now-button");
-const signoutButton = document.getElementById("sync-signout-button");
-let currentSession = null;
+const signUpBtn = document.getElementById("sync-signup-button");
+const signOutBtn = document.getElementById("sync-signout-button");
+const syncNowBtn = document.getElementById("sync-now-button");
 
-function setFeedback(message) {
-  feedbackText.textContent = message;
+async function refreshAuthUI() {
+  if (!supabaseClient) return;
+  const { data: { session } } = await supabaseClient.auth.getSession();
+
+  if (session?.user) {
+    statusText.textContent = `Synced as ${session.user.email}`;
+    emailInput.parentElement.hidden = true;
+    passwordInput.parentElement.hidden = true;
+    signedOutActions.hidden = true;
+    signedInActions.hidden = false;
+    await pullStateFromCloud();
+  } else {
+    statusText.textContent = "Not signed in — data is saved on this device only.";
+    emailInput.parentElement.hidden = false;
+    passwordInput.parentElement.hidden = false;
+    signedOutActions.hidden = false;
+    signedInActions.hidden = true;
+  }
 }
 
-function updateAuthUI(session) {
-  currentSession = session;
-  const signedIn = Boolean(session?.user);
-  signedOutActions.hidden = signedIn;
-  signedInActions.hidden = !signedIn;
-  if (signedIn && session.user.email) emailInput.value = session.user.email;
-  statusText.textContent = signedIn
-    ? `Signed in as ${session.user.email || "your account"}.`
-    : "Not signed in — data is saved on this device only.";
-}
+authForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  feedbackText.textContent = "Signing in...";
+  const { error } = await supabaseClient.auth.signInWithPassword({
+    email: emailInput.value.trim(),
+    password: passwordInput.value,
+  });
+  if (error) {
+    feedbackText.textContent = error.message;
+  } else {
+    feedbackText.textContent = "Signed in! Syncing your data...";
+    await refreshAuthUI();
+  }
+});
 
-function setBusy(isBusy) {
-  signupButton.disabled = isBusy;
-  signinButton.disabled = isBusy;
-  syncNowButton.disabled = isBusy;
-  signoutButton.disabled = isBusy;
-}
-
-function getErrorMessage(error) {
-  return error instanceof Error ? error.message : "An unexpected cloud sync error occurred.";
-}
-
-async function syncSignedInAccount() {
-  statusText.textContent = "Signed in — syncing...";
-  const synced = await pullStateFromCloud();
-  if (!synced) throw new Error("You are no longer signed in. Please sign in again.");
-  statusText.textContent = `Signed in as ${currentSession?.user?.email || "your account"}.`;
-  setFeedback("Cloud sync complete.");
-}
-
-async function runAuthAction(action) {
-  if (!supabaseClient) {
-    setFeedback("Cloud sync is unavailable because Supabase could not be initialized.");
+signUpBtn?.addEventListener("click", async () => {
+  if (!emailInput.value || passwordInput.value.length < 6) {
+    feedbackText.textContent = "Enter a valid email and a password of at least 6 characters.";
     return;
   }
-
-  setBusy(true);
-  setFeedback("");
-  try {
-    await action();
-  } catch (error) {
-    statusText.textContent = currentSession
-      ? `Signed in as ${currentSession.user.email || "your account"}.`
-      : "Not signed in — data is saved on this device only.";
-    setFeedback(getErrorMessage(error));
-  } finally {
-    setBusy(false);
+  feedbackText.textContent = "Creating account...";
+  const { error } = await supabaseClient.auth.signUp({
+    email: emailInput.value.trim(),
+    password: passwordInput.value,
+  });
+  if (error) {
+    feedbackText.textContent = error.message;
+  } else {
+    feedbackText.textContent = "Account created & synced!";
+    await refreshAuthUI();
   }
-}
-
-authForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void runAuthAction(async () => {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email: emailInput.value.trim(),
-      password: passwordInput.value,
-    });
-    if (error) throw error;
-    updateAuthUI(data.session);
-    if (data.session) await syncSignedInAccount();
-  });
 });
 
-signupButton.addEventListener("click", () => {
-  if (!authForm.reportValidity()) return;
-  void runAuthAction(async () => {
-    const { data, error } = await supabaseClient.auth.signUp({
-      email: emailInput.value.trim(),
-      password: passwordInput.value,
-    });
-    if (error) throw error;
-    if (!data.session) {
-      setFeedback("Account created. Check your email to confirm your address, then sign in.");
-      return;
-    }
-    updateAuthUI(data.session);
-    await syncSignedInAccount();
-  });
+syncNowBtn?.addEventListener("click", async () => {
+  feedbackText.textContent = "Syncing...";
+  await pullStateFromCloud();
+  feedbackText.textContent = "Up to date!";
 });
 
-syncNowButton.addEventListener("click", () => {
-  void runAuthAction(syncSignedInAccount);
+signOutBtn?.addEventListener("click", async () => {
+  await supabaseClient.auth.signOut();
+  feedbackText.textContent = "Signed out.";
+  await refreshAuthUI();
 });
 
-signoutButton.addEventListener("click", () => {
-  void runAuthAction(async () => {
-    const { error } = await supabaseClient.auth.signOut();
-    if (error) throw error;
-    updateAuthUI(null);
-    setFeedback("You have signed out. Your data remains saved on this device.");
-  });
+// Auto-sync when opening the app or switching back to the tab on phone/laptop
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    refreshAuthUI();
+  }
 });
 
-if (supabaseClient) {
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
-    updateAuthUI(session);
-  });
-
-  void runAuthAction(async () => {
-    const { data, error } = await supabaseClient.auth.getSession();
-    if (error) throw error;
-    updateAuthUI(data.session);
-    if (data.session) await syncSignedInAccount();
-  });
-} else {
-  statusText.textContent = "Cloud sync is unavailable because Supabase could not be initialized.";
-  setBusy(true);
-}
+refreshAuthUI();
