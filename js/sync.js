@@ -15,21 +15,25 @@ const syncNowBtn = document.getElementById("sync-now-button");
 
 async function refreshAuthUI() {
   if (!supabaseClient) return;
-  const { data: { session } } = await supabaseClient.auth.getSession();
+  try {
+    const { data: { session } } = await supabaseClient.auth.getSession();
 
-  if (session?.user) {
-    statusText.textContent = `Synced as ${session.user.email}`;
-    emailInput.parentElement.hidden = true;
-    passwordInput.parentElement.hidden = true;
-    signedOutActions.hidden = true;
-    signedInActions.hidden = false;
-    await pullStateFromCloud();
-  } else {
-    statusText.textContent = "Not signed in — data is saved on this device only.";
-    emailInput.parentElement.hidden = false;
-    passwordInput.parentElement.hidden = false;
-    signedOutActions.hidden = false;
-    signedInActions.hidden = true;
+    if (session?.user) {
+      statusText.textContent = `Synced as ${session.user.email}`;
+      emailInput.parentElement.hidden = true;
+      passwordInput.parentElement.hidden = true;
+      signedOutActions.hidden = true;
+      signedInActions.hidden = false;
+      await pullStateFromCloud();
+    } else {
+      statusText.textContent = "Not signed in — data is saved on this device only.";
+      emailInput.parentElement.hidden = false;
+      passwordInput.parentElement.hidden = false;
+      signedOutActions.hidden = false;
+      signedInActions.hidden = true;
+    }
+  } catch (err) {
+    feedbackText.textContent = `Sync error: ${err?.message || err}`;
   }
 }
 
@@ -68,8 +72,12 @@ signUpBtn?.addEventListener("click", async () => {
 
 syncNowBtn?.addEventListener("click", async () => {
   feedbackText.textContent = "Syncing...";
-  await pullStateFromCloud();
-  feedbackText.textContent = "Up to date!";
+  try {
+    await pullStateFromCloud();
+    feedbackText.textContent = "Up to date!";
+  } catch (err) {
+    feedbackText.textContent = `Sync error: ${err?.message || err}`;
+  }
 });
 
 signOutBtn?.addEventListener("click", async () => {
@@ -78,7 +86,6 @@ signOutBtn?.addEventListener("click", async () => {
   await refreshAuthUI();
 });
 
-// Auto-sync when opening the app or switching back to the tab on phone/laptop
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     refreshAuthUI();
