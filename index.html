@@ -124,6 +124,7 @@
                 <button type="button" class="secondary-button" id="pause-button" hidden>Pause</button>
                 <button type="button" class="primary-button" id="resume-button" hidden>Resume</button>
                 <button type="button" class="secondary-button" id="finish-button" hidden>Finish</button>
+                <button type="button" class="secondary-button" id="add-time-button" hidden>Add time</button>
               </div>
               <p class="timer-feedback" id="timer-feedback" role="status" aria-live="polite"></p>
             </article>
@@ -421,6 +422,56 @@
             <button type="button" class="secondary-button" id="keep-session-button">Keep paused</button>
             <button type="button" class="primary-button" id="save-session-button">Save session</button>
           </div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="add-time-modal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-time-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Manual entry</p>
+              <h2 id="add-time-title">Add time</h2>
+            </div>
+            <button class="icon-button small" type="button" id="close-add-time-button" aria-label="Close add time form">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <form id="add-time-form">
+            <label class="form-field" for="add-time-subject">
+              Subject
+              <select id="add-time-subject" name="subject" required>
+                <option value="">Choose a subject</option>
+                <option value="Physics">Physics</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Biology">Biology</option>
+                <option value="Mathematics">Mathematics</option>
+              </select>
+            </label>
+            <label class="form-field" for="add-time-date">
+              Date
+              <input id="add-time-date" name="date" type="date" required />
+            </label>
+            <fieldset class="duration-field">
+              <legend>Duration</legend>
+              <div class="session-time-fields">
+                <label class="form-field" for="add-time-hours">
+                  Hours
+                  <input id="add-time-hours" name="hours" type="number" min="0" step="1" value="0" required />
+                </label>
+                <label class="form-field" for="add-time-minutes">
+                  Minutes
+                  <input id="add-time-minutes" name="minutes" type="number" min="0" max="59" step="1" value="0" required />
+                </label>
+              </div>
+            </fieldset>
+            <p class="form-feedback" id="add-time-feedback" role="status" aria-live="polite"></p>
+            <div class="review-actions">
+              <button class="secondary-button" type="button" id="cancel-add-time-button">Cancel</button>
+              <button class="primary-button" type="submit">Save time</button>
+            </div>
+          </form>
         </div>
       </div>
 

@@ -21,6 +21,16 @@ const elements = {
   reviewNotice: document.getElementById("timer-review-notice"),
   keepSessionButton: document.getElementById("keep-session-button"),
   saveSessionButton: document.getElementById("save-session-button"),
+  addTimeButton: document.getElementById("add-time-button"),
+  addTimeModal: document.getElementById("add-time-modal"),
+  addTimeForm: document.getElementById("add-time-form"),
+  addTimeSubject: document.getElementById("add-time-subject"),
+  addTimeDate: document.getElementById("add-time-date"),
+  addTimeHours: document.getElementById("add-time-hours"),
+  addTimeMinutes: document.getElementById("add-time-minutes"),
+  addTimeFeedback: document.getElementById("add-time-feedback"),
+  closeAddTimeButton: document.getElementById("close-add-time-button"),
+  cancelAddTimeButton: document.getElementById("cancel-add-time-button"),
 };
 
 let data;
@@ -56,13 +66,22 @@ export function initTimer() {
   elements.finishButton.addEventListener("click", finishSession);
   elements.saveSessionButton.addEventListener("click", saveReviewedSession);
   elements.keepSessionButton.addEventListener("click", keepSessionPaused);
+  elements.addTimeButton.addEventListener("click", openAddTimeModal);
+  elements.addTimeForm.addEventListener("submit", saveManualSession);
+  elements.closeAddTimeButton.addEventListener("click", closeAddTimeModal);
+  elements.cancelAddTimeButton.addEventListener("click", closeAddTimeModal);
 
   elements.reviewModal.addEventListener("click", (event) => {
     if (event.target === elements.reviewModal) keepSessionPaused();
   });
 
+  elements.addTimeModal.addEventListener("click", (event) => {
+    if (event.target === elements.addTimeModal) closeAddTimeModal();
+  });
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !elements.reviewModal.hidden) keepSessionPaused();
+    if (event.key === "Escape" && !elements.addTimeModal.hidden) closeAddTimeModal();
   });
 
   document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -269,6 +288,83 @@ function keepSessionPaused() {
   setFeedback("Session kept paused. Resume it or finish it when ready.");
 }
 
+function openAddTimeModal() {
+  if (data.activeSession && data.activeSession.status !== "paused") return;
+
+  elements.addTimeForm.reset();
+  elements.addTimeDate.value = getLocalDateInputValue(Date.now());
+  elements.addTimeDate.max = elements.addTimeDate.value;
+  elements.addTimeFeedback.textContent = "";
+  elements.addTimeModal.hidden = false;
+  elements.addTimeSubject.focus();
+}
+
+function closeAddTimeModal() {
+  elements.addTimeModal.hidden = true;
+  if (!elements.addTimeButton.hidden) {
+    elements.addTimeButton.focus();
+  }
+}
+
+function saveManualSession(event) {
+  event.preventDefault();
+  if (!storageAvailable) return;
+
+  const subject = elements.addTimeSubject.value;
+  const dateValue = elements.addTimeDate.value;
+  const hours = Number(elements.addTimeHours.value);
+  const minutes = Number(elements.addTimeMinutes.value);
+  const durationMs = hours * 60 * 60 * 1000 + minutes * 60 * 1000;
+  if (
+    !SUBJECTS.includes(subject) ||
+    !isValidDateInput(dateValue) ||
+    dateValue > getLocalDateInputValue(Date.now()) ||
+    !Number.isSafeInteger(hours) ||
+    hours < 0 ||
+    !Number.isInteger(minutes) ||
+    minutes < 0 ||
+    minutes > 59 ||
+    !Number.isSafeInteger(durationMs) ||
+    durationMs <= 0
+  ) {
+    elements.addTimeFeedback.textContent =
+      "Choose a subject and date, then enter a duration greater than zero.";
+    return;
+  }
+
+  try {
+    const latestData = loadTimerData();
+    if (latestData.activeSession && latestData.activeSession.status !== "paused") {
+      data = latestData;
+      renderTimer();
+      closeAddTimeModal();
+      setFeedback("Pause or finish the active session before adding time.");
+      return;
+    }
+
+    const endedAt = getTimestampOnDate(dateValue);
+    const session = {
+      id: createSessionId(),
+      subject,
+      startedAt: endedAt - durationMs,
+      endedAt,
+      durationMs,
+      pauses: [],
+      interruptions: [],
+    };
+    latestData.completedSessions.push(session);
+    saveTimerData(latestData);
+    data = latestData;
+    completedSession = session;
+    closeAddTimeModal();
+    setFeedback("Time added.");
+    renderTimer();
+  } catch (error) {
+    console.error(error);
+    elements.addTimeFeedback.textContent = error.message;
+  }
+}
+
 function showReviewDialog() {
   const session = data.activeSession;
   if (!session || session.status !== "review") return;
@@ -389,6 +485,8 @@ function renderTimer() {
   elements.pauseButton.hidden = session?.status !== "running";
   elements.resumeButton.hidden = session?.status !== "paused";
   elements.finishButton.hidden = !session || !["running", "paused"].includes(session.status);
+  elements.addTimeButton.hidden =
+    session?.status === "running" || session?.status === "review";
   elements.startButton.disabled = !selectedSubject || !storageAvailable;
 
   if (session?.status === "running") {
@@ -442,6 +540,35 @@ function formatDuration(durationMs) {
 function createSessionId() {
   if (window.crypto?.randomUUID) return window.crypto.randomUUID();
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function getLocalDateInputValue(timestamp) {
+  const date = new Date(timestamp);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function getTimestampOnDate(dateValue) {
+  const [year, month, day] = dateValue.split("-").map(Number);
+  const date = new Date();
+  date.setFullYear(year, month - 1, day);
+  if (getLocalDateInputValue(date.getTime()) !== dateValue) {
+    throw new Error("Choose a valid date.");
+  }
+  return date.getTime();
+}
+
+function isValidDateInput(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  return getLocalDateInputValue(date.getTime()) === value;
 }
 
 function setFeedback(message) {
