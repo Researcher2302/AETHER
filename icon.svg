@@ -1,0 +1,36 @@
+<svg xmlns="http://&#119;ww.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#132644"/>
+      <stop offset="100%" stop-color="#08111f"/>
+    </radialGradient>
+    <linearGradient id="orbit" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Deep space rounded background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- Subtle outer and inner orbital rings -->
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#orbit)" stroke-width="5" stroke-opacity="0.55"/>
+  <ellipse cx="256" cy="256" rx="195" ry="74" transform="rotate(-28 256 256)" fill="none" stroke="#38bdf8" stroke-width="4" stroke-opacity="0.45"/>
+
+  <!-- Central glowing 4-point AETHER star -->
+  <path d="M256 144 C260 222 290 252 368 256 C290 260 260 290 256 368 C252 290 222 260 144 256 C222 252 252 222 256 144 Z" fill="#f8fafc" filter="url(#glow)"/>
+
+  <!-- 4 Subject stars along the orbit -->
+  <circle cx="375" cy="137" r="11" fill="#38bdf8" filter="url(#glow)"/>
+  <circle cx="137" cy="375" r="10" fill="#a78bfa" filter="url(#glow)"/>
+  <circle cx="388" cy="340" r="9" fill="#fbbf24" filter="url(#glow)"/>
+  <circle cx="128" cy="168" r="8" fill="#34d399" filter="url(#glow)"/>
+</svg>
