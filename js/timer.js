@@ -70,11 +70,10 @@ export function initTimer() {
   window.addEventListener("pageshow", refreshFromPersistedState);
   window.addEventListener("focus", refreshFromPersistedState);
   window.addEventListener("storage", handleStorageChange);
-  window.addEventListener("aether:timer-data-changed", refreshFromPersistedState);
+  window.addEventListener("aether:timer-data-changed", handleTimerDataChanged);
   renderTimer();
   if (data.activeSession?.status === "review") showReviewDialog();
-
-  timerInterval = window.setInterval(refreshTimer, DISPLAY_REFRESH_MS);
+  syncTimerInterval();
 }
 
 function startSession() {
@@ -329,6 +328,7 @@ function refreshFromPersistedState() {
 
   try {
     data = loadTimerData();
+    syncTimerInterval();
     if (data.activeSession?.status === "review") {
       showReviewDialog();
     } else {
@@ -337,6 +337,23 @@ function refreshFromPersistedState() {
     refreshTimer();
   } catch (error) {
     reportStorageError(error);
+  }
+}
+
+function handleTimerDataChanged() {
+  refreshFromPersistedState();
+  if (data && !data.activeSession) {
+    completedSession = null;
+    renderTimer();
+  }
+}
+
+function syncTimerInterval() {
+  if (data.activeSession && timerInterval === null) {
+    timerInterval = window.setInterval(refreshTimer, DISPLAY_REFRESH_MS);
+  } else if (!data.activeSession && timerInterval !== null) {
+    window.clearInterval(timerInterval);
+    timerInterval = null;
   }
 }
 

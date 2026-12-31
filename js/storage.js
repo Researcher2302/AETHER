@@ -98,6 +98,14 @@ export function saveTimerData(data) {
   });
 }
 
+export function applyRealtimeState(data) {
+  const serialized = JSON.stringify(data);
+  if (serialized === window.localStorage.getItem(TIMER_STORAGE_KEY)) return;
+
+  window.localStorage.setItem(TIMER_STORAGE_KEY, serialized);
+  window.dispatchEvent(new Event("aether:timer-data-changed"));
+}
+
 async function pushStateToCloud(data) {
   if (!supabaseClient) return;
   const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();

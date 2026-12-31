@@ -1,6 +1,6 @@
 "use strict";
 
-import { supabaseClient, pullStateFromCloud } from "./storage.js";
+import { applyRealtimeState, supabaseClient, pullStateFromCloud } from "./storage.js";
 
 const authForm = document.getElementById("cloud-auth-form");
 const emailInput = document.getElementById("sync-email-input");
@@ -13,10 +13,53 @@ const signUpBtn = document.getElementById("sync-signup-button");
 const signOutBtn = document.getElementById("sync-signout-button");
 const syncNowBtn = document.getElementById("sync-now-button");
 
+let realtimeChannel = null;
+let realtimeUserId = null;
+
+async function syncRealtimeSubscription(user) {
+  const userId = user?.id || null;
+  if (userId === realtimeUserId) return;
+
+  if (realtimeChannel) {
+    await supabaseClient.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+    realtimeUserId = null;
+  }
+
+  if (!userId) return;
+
+  const channel = supabaseClient
+    .channel("aether-state-sync")
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "aether_state",
+        filter: `user_id=eq.${userId}`,
+      },
+      (payload) => {
+        if (payload.new?.data !== undefined) {
+          applyRealtimeState(payload.new.data);
+        }
+      }
+    );
+  realtimeChannel = channel;
+  realtimeUserId = userId;
+  channel.subscribe((status, error) => {
+    if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      const message = error?.message || status;
+      console.error("Realtime sync error:", message);
+      feedbackText.textContent = `Realtime sync error: ${message}`;
+    }
+  });
+}
+
 async function refreshAuthUI() {
   if (!supabaseClient) return;
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
+    await syncRealtimeSubscription(session?.user);
 
     if (session?.user) {
       statusText.textContent = `Synced as ${session.user.email}`;
@@ -36,6 +79,13 @@ async function refreshAuthUI() {
     feedbackText.textContent = `Sync error: ${err?.message || err}`;
   }
 }
+
+supabaseClient?.auth.onAuthStateChange((_event, session) => {
+  syncRealtimeSubscription(session?.user).catch((error) => {
+    console.error("Realtime sync error:", error);
+    feedbackText.textContent = `Realtime sync error: ${error?.message || error}`;
+  });
+});
 
 authForm?.addEventListener("submit", async (e) => {
   e.preventDefault();
