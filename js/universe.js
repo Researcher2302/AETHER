@@ -52,6 +52,7 @@ const postcardElements = {
 const sceneRenderers = [];
 const DUST_STARS = createDustStars();
 let sceneResizeObserver = null;
+let sceneIntersectionObserver = null;
 let animationFrameId = null;
 let lastAnimationFrameAt = 0;
 let shootingStarTimerId = null;
@@ -106,6 +107,22 @@ export function initUniverse() {
     const renderer = createScene(scene);
     sceneRenderers.push(renderer);
   });
+  if (typeof IntersectionObserver !== "undefined") {
+    sceneIntersectionObserver = new IntersectionObserver((entries) => {
+      entries.forEach(({ target, isIntersecting }) => {
+        const renderer = sceneRenderers.find((item) => item.scene === target);
+        if (!renderer) return;
+        renderer.isVisible = isIntersecting;
+        if (isIntersecting) {
+          drawScene(renderer);
+          scheduleStarfieldAnimation();
+          scheduleShootingStar();
+        }
+      });
+      stopSceneLoopsWhenIdle();
+    });
+    scenes.forEach((scene) => sceneIntersectionObserver.observe(scene));
+  }
   if (typeof ResizeObserver !== "undefined") {
     sceneResizeObserver = new ResizeObserver((entries) => {
       entries.forEach(({ target }) => {
@@ -199,7 +216,20 @@ function renderUniverse() {
         renderer.richness = richness;
         const hoveredId = renderer.sessionStars[renderer.hoveredStarIndex]?.id;
         const pinnedId = renderer.sessionStars[renderer.pinnedStarIndex]?.id;
-        renderer.sessionStars = createSessionStars(data.completedSessions);
+        const sessionSignature = JSON.stringify(
+          data.completedSessions.map((session) => [
+            session.id,
+            session.startedAt,
+            session.durationMs,
+            session.subject,
+          ])
+        );
+        if (renderer.sessionSignature !== sessionSignature) {
+          renderer.sessionSignature = sessionSignature;
+          renderer.staticLayers = null;
+        }
+        const sessionStars = createSessionStars(data.completedSessions);
+        renderer.sessionStars = sessionStars;
         renderer.hoveredStarIndex = renderer.sessionStars.findIndex(
           (star) => star.id === hoveredId
         );
@@ -426,6 +456,9 @@ function createScene(scene) {
     sessionStars: [],
     hoveredStarIndex: -1,
     pinnedStarIndex: -1,
+    isVisible: typeof IntersectionObserver === "undefined",
+    sessionSignature: "",
+    staticLayers: null,
     parallaxX: 0,
     parallaxY: 0,
     targetParallaxX: 0,
@@ -457,29 +490,27 @@ function drawScene(renderer, timestamp = performance.now()) {
   context.clearRect(0, 0, width, height);
 
   const sceneScale = Math.min(width, height);
-  drawNebula(
-    context,
-    width,
-    height,
-    richness,
+  const staticLayers = getStaticLayers(renderer, width, height, pixelRatio);
+  context.drawImage(
+    staticLayers.nebula,
     renderer.parallaxX * sceneScale * 0.012,
-    renderer.parallaxY * sceneScale * 0.012
-  );
-  drawDust(
-    context,
+    renderer.parallaxY * sceneScale * 0.012,
     width,
-    height,
-    richness,
+    height
+  );
+  context.drawImage(
+    staticLayers.dust,
     renderer.parallaxX * sceneScale * 0.025,
-    renderer.parallaxY * sceneScale * 0.025
-  );
-  drawOrbits(
-    context,
+    renderer.parallaxY * sceneScale * 0.025,
     width,
-    height,
-    richness,
+    height
+  );
+  context.drawImage(
+    staticLayers.orbits,
     renderer.parallaxX * sceneScale * 0.016,
-    renderer.parallaxY * sceneScale * 0.016
+    renderer.parallaxY * sceneScale * 0.016,
+    width,
+    height
   );
   drawSessionConstellation(
     context,
@@ -505,7 +536,7 @@ function scheduleStarfieldAnimation() {
     !sceneRenderers.some(
       (renderer) =>
         needsSceneAnimation(renderer) &&
-        renderer.scene.getBoundingClientRect().width > 0
+        isSceneVisible(renderer)
     )
   ) {
     return;
@@ -517,9 +548,9 @@ function animateStarfields(timestamp) {
   animationFrameId = null;
   if (document.visibilityState === "hidden") return;
 
-  if (timestamp - lastAnimationFrameAt >= 50) {
+  if (timestamp - lastAnimationFrameAt >= 1000 / 24) {
     sceneRenderers.forEach((renderer) => {
-      if (needsSceneAnimation(renderer) && renderer.scene.getBoundingClientRect().width > 0) {
+      if (needsSceneAnimation(renderer) && isSceneVisible(renderer)) {
         drawScene(renderer, timestamp);
       }
     });
@@ -549,6 +580,25 @@ function handleVisibilityChange() {
   });
   scheduleStarfieldAnimation();
   scheduleShootingStar();
+}
+
+function isSceneVisible(renderer) {
+  if (typeof IntersectionObserver !== "undefined") return renderer.isVisible;
+  const bounds = renderer.scene.getBoundingClientRect();
+  return bounds.width > 0 && bounds.height > 0;
+}
+
+function stopSceneLoopsWhenIdle() {
+  if (document.visibilityState === "hidden" || sceneRenderers.some(isSceneVisible)) return;
+  if (animationFrameId !== null) {
+    window.cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
+  }
+  if (shootingStarTimerId !== null) {
+    window.clearTimeout(shootingStarTimerId);
+    shootingStarTimerId = null;
+  }
+  lastAnimationFrameAt = 0;
 }
 
 function createSessionStars(sessions) {
@@ -743,7 +793,7 @@ function scheduleShootingStar() {
     return;
   }
   const visibleRenderers = sceneRenderers.filter(
-    (renderer) => renderer.scene.getBoundingClientRect().width > 0
+    isSceneVisible
   );
   if (visibleRenderers.length === 0) return;
 
@@ -755,7 +805,7 @@ function scheduleShootingStar() {
     sceneRenderers.forEach((renderer) => {
       if (
         now < renderer.nextShootingAt ||
-        renderer.scene.getBoundingClientRect().width <= 0
+        !isSceneVisible(renderer)
       ) {
         return;
       }
@@ -770,6 +820,47 @@ function scheduleShootingStar() {
     });
     scheduleShootingStar();
   }, Math.max(0, nextShootingAt - performance.now()));
+}
+
+function getStaticLayers(renderer, width, height, pixelRatio) {
+  const cached = renderer.staticLayers;
+  if (
+    cached &&
+    cached.width === width &&
+    cached.height === height &&
+    cached.pixelRatio === pixelRatio &&
+    cached.richness === renderer.richness
+  ) {
+    return cached;
+  }
+
+  const createLayer = (drawLayer) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The universe visual could not be rendered.");
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    drawLayer(context);
+    return canvas;
+  };
+  const layers = {
+    width,
+    height,
+    pixelRatio,
+    richness: renderer.richness,
+    nebula: createLayer((context) =>
+      drawNebula(context, width, height, renderer.richness, 0, 0)
+    ),
+    dust: createLayer((context) =>
+      drawDust(context, width, height, renderer.richness, 0, 0)
+    ),
+    orbits: createLayer((context) =>
+      drawOrbits(context, width, height, renderer.richness, 0, 0)
+    ),
+  };
+  renderer.staticLayers = layers;
+  return layers;
 }
 
 function handleSessionCompleted(event) {

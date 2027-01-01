@@ -418,16 +418,24 @@ button {
 }
 
 .timer-panel.is-session-active {
+  box-shadow: var(--shadow), 0 0 18px rgba(var(--subject-rgb), 0.045);
+}
+
+.timer-panel.is-session-active::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 34px rgba(var(--subject-rgb), 0.065);
+  content: "";
+  pointer-events: none;
+  will-change: opacity;
   animation: timer-aura 7s ease-in-out infinite;
 }
 
 @keyframes timer-aura {
-  0%, 100% {
-    box-shadow: var(--shadow), 0 0 18px rgba(var(--subject-rgb), 0.045);
-  }
-  50% {
-    box-shadow: var(--shadow), 0 0 34px rgba(var(--subject-rgb), 0.11);
-  }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 
 .timer-panel-tools {
@@ -518,6 +526,7 @@ button {
   box-shadow: 0 0 34px rgba(var(--subject-rgb), 0.1), inset 0 0 26px rgba(var(--subject-rgb), 0.04);
   content: "";
   pointer-events: none;
+  will-change: opacity;
   animation: timer-orbit-aura 7s ease-in-out infinite;
 }
 
@@ -1942,7 +1951,11 @@ button {
 }
 
 .zen-focus-overlay .timer-panel.is-session-active {
-  animation: timer-aura 7s ease-in-out infinite;
+  box-shadow: var(--shadow), 0 0 18px rgba(var(--subject-rgb), 0.045);
+}
+
+.zen-focus-overlay .timer-panel.is-session-active::after {
+  box-shadow: 0 0 34px rgba(var(--subject-rgb), 0.065);
 }
 
 .modal-backdrop {
