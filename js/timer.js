@@ -3,6 +3,12 @@
 import { loadTimerData, saveTimerData } from "./storage.js";
 
 const SUBJECTS = ["Physics", "Chemistry", "Biology", "Mathematics"];
+const SUBJECT_COLORS = {
+  Physics: "56, 189, 248",
+  Chemistry: "52, 211, 153",
+  Biology: "167, 139, 250",
+  Mathematics: "251, 191, 36",
+};
 const LONG_SESSION_REVIEW_MS = 12 * 60 * 60 * 1000;
 const DISPLAY_REFRESH_MS = 250;
 
@@ -15,6 +21,10 @@ const elements = {
   pauseButton: document.getElementById("pause-button"),
   resumeButton: document.getElementById("resume-button"),
   finishButton: document.getElementById("finish-button"),
+  timerPanel: document.querySelector(".timer-panel"),
+  zenToggle: document.getElementById("zen-toggle"),
+  zenOverlay: document.getElementById("zen-focus-overlay"),
+  zenContent: document.getElementById("zen-focus-content"),
   soundToggle: document.getElementById("sound-toggle"),
   feedback: document.getElementById("timer-feedback"),
   reviewModal: document.getElementById("timer-review-modal"),
@@ -44,9 +54,19 @@ let noiseSource = null;
 let noiseFilter = null;
 let noiseGain = null;
 let soundTogglePending = false;
+let zenModeActive = false;
+let zenPlaceholder = null;
+let zenReturnFocus = null;
 
 export function initTimer() {
   elements.soundToggle.addEventListener("click", toggleCosmicNoise);
+  elements.zenToggle.addEventListener("click", () => {
+    if (zenModeActive) {
+      exitZenFocus();
+    } else {
+      enterZenFocus();
+    }
+  });
   try {
     data = loadTimerData();
     reviewLongRunningSession();
@@ -87,6 +107,10 @@ export function initTimer() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && zenModeActive) {
+      exitZenFocus();
+      return;
+    }
     if (event.key === "Escape" && !elements.reviewModal.hidden) keepSessionPaused();
     if (event.key === "Escape" && !elements.addTimeModal.hidden) closeAddTimeModal();
   });
@@ -387,6 +411,11 @@ function saveReviewedSession() {
     closeReviewDialog();
     setFeedback(`${completed.subject} session saved.`);
     renderTimer();
+    window.dispatchEvent(
+      new CustomEvent("aether:session-completed", {
+        detail: { sessionId: completed.id },
+      })
+    );
   } catch (error) {
     reportStorageError(error);
   }
@@ -600,6 +629,19 @@ function persistAndRender(nextData) {
 function renderTimer() {
   const session = data.activeSession;
   const subjectGridDisabled = Boolean(session);
+  const auraSubject = session?.subject || completedSession?.subject || selectedSubject;
+  elements.timerPanel.style.setProperty(
+    "--subject-rgb",
+    SUBJECT_COLORS[auraSubject] || SUBJECT_COLORS.Physics
+  );
+  elements.timerPanel.classList.toggle(
+    "is-session-active",
+    Boolean(session && ["running", "paused"].includes(session.status))
+  );
+  if ((!session || session.status === "review") && zenModeActive) exitZenFocus(false);
+  elements.zenToggle.disabled =
+    !storageAvailable || !session || !["running", "paused"].includes(session.status);
+  updateZenToggle(zenModeActive);
 
   elements.subjectButtons.forEach((button) => {
     button.disabled = subjectGridDisabled;
@@ -630,6 +672,54 @@ function renderTimer() {
     elements.status.textContent = selectedSubject ? `${selectedSubject} · Ready` : "Choose a subject";
     elements.display.textContent = "00:00:00";
   }
+}
+
+function enterZenFocus() {
+  const session = data.activeSession;
+  if (!session || !["running", "paused"].includes(session.status)) return;
+
+  zenReturnFocus = document.activeElement;
+  zenPlaceholder = document.createElement("div");
+  zenPlaceholder.className = "zen-placeholder";
+  elements.timerPanel.replaceWith(zenPlaceholder);
+  elements.zenContent.appendChild(elements.timerPanel);
+  elements.zenOverlay.hidden = false;
+  document.body.classList.add("is-zen-focus");
+  document.querySelector(".app-shell").inert = true;
+  zenModeActive = true;
+  updateZenToggle(true);
+  elements.zenToggle.focus();
+}
+
+function exitZenFocus(restoreFocus = true) {
+  if (!zenModeActive) return;
+
+  if (zenPlaceholder?.parentNode) {
+    zenPlaceholder.replaceWith(elements.timerPanel);
+  }
+  elements.zenOverlay.hidden = true;
+  document.body.classList.remove("is-zen-focus");
+  document.querySelector(".app-shell").inert = false;
+  zenPlaceholder = null;
+  zenModeActive = false;
+  updateZenToggle(false);
+  if (
+    restoreFocus &&
+    typeof zenReturnFocus?.focus === "function" &&
+    !elements.zenToggle.disabled
+  ) {
+    elements.zenToggle.focus();
+  }
+  zenReturnFocus = null;
+}
+
+function updateZenToggle(isActive) {
+  elements.zenToggle.setAttribute("aria-pressed", String(isActive));
+  elements.zenToggle.setAttribute(
+    "aria-label",
+    isActive ? "Exit Zen Focus" : "Enter Zen Focus"
+  );
+  elements.zenToggle.querySelector("span").textContent = isActive ? "Exit Zen" : "Zen";
 }
 
 function getFocusedDuration(session, timestamp) {
@@ -707,6 +797,7 @@ function disableControls() {
     elements.pauseButton,
     elements.resumeButton,
     elements.finishButton,
+    elements.zenToggle,
   ].forEach((button) => {
     button.disabled = true;
   });

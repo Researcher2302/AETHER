@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --bg: #070d18;
+  --bg: #08111f;
   --surface: #0d1626;
   --surface-strong: #111d31;
   --border: rgba(174, 190, 216, 0.12);
@@ -24,15 +24,48 @@ html {
 }
 
 body {
+  position: relative;
+  isolation: isolate;
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
   font-family: Inter, "Segoe UI", sans-serif;
   color: var(--text);
-  background:
-    radial-gradient(circle at 82% -10%, rgba(92, 103, 150, 0.12), transparent 28rem),
-    var(--bg);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+.time-atmosphere {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 5s ease;
+}
+
+.time-atmosphere-morning {
+  background:
+    radial-gradient(ellipse at 12% 3%, rgba(86, 105, 202, 0.22), transparent 52%),
+    radial-gradient(ellipse at 74% 22%, rgba(53, 130, 174, 0.1), transparent 46%);
+}
+
+.time-atmosphere-day {
+  background:
+    radial-gradient(ellipse at 84% -8%, rgba(63, 83, 142, 0.13), transparent 50%),
+    radial-gradient(ellipse at 24% 78%, rgba(35, 74, 123, 0.08), transparent 48%);
+}
+
+.time-atmosphere-night {
+  background:
+    radial-gradient(ellipse at 82% 10%, rgba(200, 136, 73, 0.14), transparent 45%),
+    radial-gradient(ellipse at 26% 68%, rgba(125, 77, 164, 0.16), transparent 52%);
+}
+
+body[data-atmosphere="morning"] .time-atmosphere-morning,
+body[data-atmosphere="day"] .time-atmosphere-day,
+body[data-atmosphere="night"] .time-atmosphere-night {
+  opacity: 1;
 }
 
 button,
@@ -47,7 +80,10 @@ button {
 }
 
 .app-shell {
+  position: relative;
+  z-index: 0;
   min-height: 100vh;
+  transition: opacity 320ms ease, filter 320ms ease;
 }
 
 .topbar {
@@ -134,7 +170,7 @@ button {
 }
 
 .view {
-  animation: view-in 220ms ease both;
+  animation: view-in 420ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
 }
 
 .view[hidden] {
@@ -142,7 +178,7 @@ button {
 }
 
 @keyframes view-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -157,12 +193,28 @@ button {
 .universe-stage {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: rgba(13, 22, 38, 0.82);
+  background: rgba(13, 24, 44, 0.65);
   box-shadow: var(--shadow);
 }
 
 .panel {
+  position: relative;
   padding: 20px;
+  border-color: rgba(174, 190, 216, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.panel::before {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  left: 18px;
+  height: 1px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(195, 218, 255, 0.24), transparent);
+  content: "";
+  pointer-events: none;
 }
 
 .panel-heading {
@@ -234,6 +286,30 @@ button {
   isolation: isolate;
 }
 
+.cosmic-star-tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  border: 1px solid rgba(175, 198, 235, 0.2);
+  border-radius: 999px;
+  padding: 7px 10px;
+  color: #e4edfc;
+  background: rgba(11, 20, 37, 0.8);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 10px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cosmic-star-tooltip[hidden] {
+  display: none;
+}
+
 .cosmic-scene-canvas {
   position: absolute;
   inset: 0;
@@ -275,7 +351,7 @@ button {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 400ms ease;
+  transition: width 600ms cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .progress-caption {
@@ -336,8 +412,66 @@ button {
 }
 
 .timer-panel {
+  --subject-rgb: 56, 189, 248;
   grid-column: span 4;
   min-height: 270px;
+}
+
+.timer-panel.is-session-active {
+  animation: timer-aura 7s ease-in-out infinite;
+}
+
+@keyframes timer-aura {
+  0%, 100% {
+    box-shadow: var(--shadow), 0 0 18px rgba(var(--subject-rgb), 0.045);
+  }
+  50% {
+    box-shadow: var(--shadow), 0 0 34px rgba(var(--subject-rgb), 0.11);
+  }
+}
+
+.timer-panel-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zen-toggle {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 10px;
+  color: var(--muted-strong);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 11px;
+  white-space: nowrap;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.zen-toggle:hover:not(:disabled),
+.zen-toggle[aria-pressed="true"] {
+  border-color: rgba(185, 200, 230, 0.3);
+  color: var(--text);
+  background: rgba(185, 200, 230, 0.08);
+}
+
+.zen-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.zen-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .sound-toggle {
@@ -356,12 +490,40 @@ button {
 }
 
 .timer-display {
+  position: relative;
+  isolation: isolate;
   margin: 26px 0 20px;
   text-align: center;
   font-size: clamp(42px, 7vw, 64px);
   font-weight: 500;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+.timer-panel.is-session-active .timer-display {
+  text-shadow: 0 0 30px rgba(var(--subject-rgb), 0.2);
+}
+
+.timer-panel.is-session-active .timer-display::before {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: min(72vw, 320px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(var(--subject-rgb), 0.08);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--subject-rgb), 0.09), transparent 68%);
+  box-shadow: 0 0 34px rgba(var(--subject-rgb), 0.1), inset 0 0 26px rgba(var(--subject-rgb), 0.04);
+  content: "";
+  pointer-events: none;
+  animation: timer-orbit-aura 7s ease-in-out infinite;
+}
+
+@keyframes timer-orbit-aura {
+  0%, 100% { opacity: 0.55; scale: 0.94; }
+  50% { opacity: 1; scale: 1.04; }
 }
 
 .subject-grid {
@@ -761,7 +923,7 @@ button {
   min-height: 0;
   border-radius: inherit;
   background: linear-gradient(180deg, var(--accent-bright), var(--violet));
-  transition: height 350ms ease;
+  transition: height 600ms cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .analytics-streak-panel {
@@ -843,7 +1005,7 @@ button {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 350ms ease;
+  transition: width 600ms cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .analytics-feedback {
@@ -952,7 +1114,7 @@ button {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 350ms ease;
+  transition: width 600ms cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .achievement-card.is-unlocked .achievement-progress-fill {
@@ -1449,6 +1611,124 @@ button {
   display: none;
 }
 
+.zen-focus-overlay {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 43%, rgba(17, 36, 68, 0.52), transparent 52%),
+    rgba(4, 9, 18, 0.94);
+  animation: zen-overlay-in 420ms ease both;
+}
+
+.zen-focus-overlay[hidden] {
+  display: none;
+}
+
+.zen-focus-overlay::before,
+.zen-focus-overlay::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.zen-focus-overlay::before {
+  opacity: 0.36;
+  background-image:
+    radial-gradient(circle at 17% 26%, rgba(224, 238, 255, 0.82) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 74% 62%, rgba(192, 211, 255, 0.7) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 43% 78%, rgba(224, 238, 255, 0.56) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 88% 17%, rgba(192, 211, 255, 0.72) 0 1px, transparent 1.6px);
+  background-size: 190px 170px, 240px 210px, 280px 240px, 320px 280px;
+  animation: zen-stars-drift 58s linear infinite;
+}
+
+.zen-focus-overlay::after {
+  inset: 18% 4%;
+  border: 1px solid rgba(152, 184, 235, 0.045);
+  border-radius: 50%;
+  box-shadow: 0 0 100px rgba(78, 109, 178, 0.05);
+}
+
+.zen-focus-content {
+  width: min(540px, 100%);
+  max-height: calc(100vh - 48px);
+  min-width: 0;
+  max-width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.zen-focus-overlay .timer-panel {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-column: auto;
+  padding: clamp(24px, 6vw, 44px);
+  border-color: rgba(165, 194, 242, 0.16);
+  background: rgba(13, 24, 44, 0.76);
+  box-shadow: 0 28px 100px rgba(0, 0, 0, 0.48), 0 0 65px rgba(var(--subject-rgb), 0.08);
+}
+
+.zen-focus-overlay .timer-panel .panel-heading > div {
+  min-width: 0;
+}
+
+.zen-focus-overlay .timer-panel .subject-grid,
+.zen-focus-overlay .timer-panel #start-button,
+.zen-focus-overlay .timer-panel #add-time-button,
+.zen-focus-overlay .timer-panel #timer-feedback {
+  display: none;
+}
+
+.zen-focus-overlay .timer-display {
+  margin: 42px 0 46px;
+  font-size: clamp(52px, 12vw, 84px);
+}
+
+.zen-focus-overlay .timer-display::before {
+  width: min(88vw, 420px);
+}
+
+.zen-focus-overlay .timer-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.is-zen-focus {
+  overflow: hidden;
+}
+
+.is-zen-focus .app-shell {
+  opacity: 0;
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.zen-placeholder {
+  grid-column: span 4;
+  min-height: 270px;
+}
+
+@keyframes zen-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes zen-stars-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-45px, 32px, 0); }
+}
+
+.zen-focus-overlay .timer-panel.is-session-active {
+  animation: timer-aura 7s ease-in-out infinite;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1775,6 +2055,10 @@ button {
     grid-template-columns: 1fr;
   }
 
+  .zen-placeholder {
+    grid-column: span 2;
+  }
+
   .stage-cosmos {
     min-height: 330px;
     border-right: 0;
@@ -1820,6 +2104,19 @@ button {
 
   .timer-display {
     margin: 22px 0 18px;
+  }
+
+  .timer-panel .panel-heading {
+    gap: 8px;
+  }
+
+  .timer-panel-tools {
+    gap: 5px;
+  }
+
+  .zen-toggle {
+    gap: 4px;
+    padding: 0 8px;
   }
 
   .stage-details {
@@ -1876,5 +2173,9 @@ button {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .time-atmosphere {
+    transition: none;
   }
 }

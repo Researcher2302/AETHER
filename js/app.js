@@ -31,6 +31,12 @@ function setActiveRoute(routeName) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function updateTimeOfDayAtmosphere() {
+  const hour = new Date().getHours();
+  const atmosphere = hour >= 18 || hour < 5 ? "night" : hour < 10 ? "morning" : "day";
+  document.body.dataset.atmosphere = atmosphere;
+}
+
 routeButtons.forEach((button) => {
   button.addEventListener("click", () => setActiveRoute(button.dataset.route));
 });
@@ -62,6 +68,8 @@ document.addEventListener("keydown", (event) => {
 const initialRoute = window.location.hash.slice(1);
 const validRoutes = ["home", "analytics", "universe", "history"];
 setActiveRoute(validRoutes.includes(initialRoute) ? initialRoute : "home");
+updateTimeOfDayAtmosphere();
+window.setInterval(updateTimeOfDayAtmosphere, 15 * 60 * 1000);
 
 initTimer();
 initDeepFocus();

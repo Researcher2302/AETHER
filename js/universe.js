@@ -19,6 +19,11 @@ const SUBJECT_COLORS = {
   Biology: { hex: "#a78bfa", rgb: "167, 139, 250" },
   Mathematics: { hex: "#fbbf24", rgb: "251, 191, 36" },
 };
+const STAR_DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 const COLLECTIBLES = [
   { name: "First Star", type: "Star", kind: "star", unlockStageId: "star-formation" },
   { name: "Binary Stars", type: "Star system", kind: "binary", unlockStageId: "constellations" },
@@ -49,6 +54,7 @@ const DUST_STARS = createDustStars();
 let sceneResizeObserver = null;
 let animationFrameId = null;
 let lastAnimationFrameAt = 0;
+let shootingStarTimerId = null;
 
 export function getUniverseProgress(totalFocusMs) {
   const safeTotalMs =
@@ -107,25 +113,30 @@ export function initUniverse() {
         if (renderer) {
           drawScene(renderer);
           scheduleStarfieldAnimation();
+          scheduleShootingStar();
         }
       });
     });
     scenes.forEach((scene) => sceneResizeObserver.observe(scene));
   } else {
     window.addEventListener("resize", () => {
-      sceneRenderers.forEach(drawScene);
+      sceneRenderers.forEach((renderer) => drawScene(renderer));
       scheduleStarfieldAnimation();
+      scheduleShootingStar();
     });
   }
 
   window.addEventListener("aether:timer-data-changed", renderUniverse);
+  window.addEventListener("aether:session-completed", handleSessionCompleted);
   window.addEventListener("storage", (event) => {
     if (event.key === "aether.timer.v1") renderUniverse();
   });
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("deviceorientation", handleDeviceOrientation, { passive: true });
   postcardElements.button.addEventListener("click", savePostcard);
 
   renderUniverse();
+  scheduleShootingStar();
 }
 
 function renderUniverse() {
@@ -186,7 +197,30 @@ function renderUniverse() {
       const renderer = sceneRenderers.find((item) => item.scene === scene);
       if (renderer) {
         renderer.richness = richness;
+        const hoveredId = renderer.sessionStars[renderer.hoveredStarIndex]?.id;
+        const pinnedId = renderer.sessionStars[renderer.pinnedStarIndex]?.id;
         renderer.sessionStars = createSessionStars(data.completedSessions);
+        renderer.hoveredStarIndex = renderer.sessionStars.findIndex(
+          (star) => star.id === hoveredId
+        );
+        renderer.pinnedStarIndex = renderer.sessionStars.findIndex(
+          (star) => star.id === pinnedId
+        );
+        const activeStarIndex = getActiveStarIndex(renderer);
+        if (activeStarIndex >= 0) {
+          const activeStar = renderer.sessionStars[activeStarIndex];
+          const sceneBounds = scene.getBoundingClientRect();
+          showSessionTooltip(
+            renderer,
+            activeStarIndex,
+            activeStar.x * sceneBounds.width +
+              renderer.parallaxX * Math.min(sceneBounds.width, sceneBounds.height) * 0.04,
+            activeStar.y * sceneBounds.height +
+              renderer.parallaxY * Math.min(sceneBounds.width, sceneBounds.height) * 0.04
+          );
+        } else {
+          hideSessionTooltip(renderer);
+        }
         drawScene(renderer);
         scheduleStarfieldAnimation();
       }
@@ -373,11 +407,37 @@ function createScene(scene) {
   const canvas = document.createElement("canvas");
   canvas.className = "cosmic-scene-canvas";
   canvas.setAttribute("aria-hidden", "true");
-  scene.replaceChildren(canvas);
+  const tooltip = document.createElement("div");
+  tooltip.className = "cosmic-star-tooltip";
+  tooltip.setAttribute("role", "status");
+  tooltip.setAttribute("aria-live", "polite");
+  tooltip.hidden = true;
+  scene.replaceChildren(canvas, tooltip);
+  scene.setAttribute("role", "group");
   const context = canvas.getContext("2d");
   if (!context) throw new Error("The universe visual could not be rendered.");
 
-  return { scene, canvas, context, richness: 0, sessionStars: [] };
+  const renderer = {
+    scene,
+    canvas,
+    context,
+    tooltip,
+    richness: 0,
+    sessionStars: [],
+    hoveredStarIndex: -1,
+    pinnedStarIndex: -1,
+    parallaxX: 0,
+    parallaxY: 0,
+    targetParallaxX: 0,
+    targetParallaxY: 0,
+    shootingStars: [],
+    shimmerParticles: [],
+    nextShootingAt: performance.now() + 8000 + Math.random() * 9000,
+  };
+  scene.addEventListener("pointermove", (event) => handleScenePointerMove(renderer, event));
+  scene.addEventListener("pointerleave", (event) => handleScenePointerLeave(renderer, event));
+  scene.addEventListener("pointerdown", (event) => handleScenePointerDown(renderer, event));
+  return renderer;
 }
 
 function drawScene(renderer, timestamp = performance.now()) {
@@ -392,13 +452,48 @@ function drawScene(renderer, timestamp = performance.now()) {
     canvas.width = pixelWidth;
     canvas.height = pixelHeight;
   }
+  advanceParallax(renderer);
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   context.clearRect(0, 0, width, height);
 
-  drawNebula(context, width, height, richness);
-  drawDust(context, width, height, richness);
-  drawOrbits(context, width, height, richness);
-  drawSessionConstellation(context, width, height, sessionStars, richness, timestamp);
+  const sceneScale = Math.min(width, height);
+  drawNebula(
+    context,
+    width,
+    height,
+    richness,
+    renderer.parallaxX * sceneScale * 0.012,
+    renderer.parallaxY * sceneScale * 0.012
+  );
+  drawDust(
+    context,
+    width,
+    height,
+    richness,
+    renderer.parallaxX * sceneScale * 0.025,
+    renderer.parallaxY * sceneScale * 0.025
+  );
+  drawOrbits(
+    context,
+    width,
+    height,
+    richness,
+    renderer.parallaxX * sceneScale * 0.016,
+    renderer.parallaxY * sceneScale * 0.016
+  );
+  drawSessionConstellation(
+    context,
+    width,
+    height,
+    sessionStars,
+    richness,
+    timestamp,
+    renderer.parallaxX * sceneScale * 0.04,
+    renderer.parallaxY * sceneScale * 0.04,
+    getActiveStarIndex(renderer)
+  );
+  drawShootingStars(context, renderer, width, height, timestamp);
+  drawShimmerParticles(context, renderer, width, height, timestamp);
 }
 
 function scheduleStarfieldAnimation() {
@@ -409,7 +504,7 @@ function scheduleStarfieldAnimation() {
     typeof window.requestAnimationFrame !== "function" ||
     !sceneRenderers.some(
       (renderer) =>
-        renderer.sessionStars.length > 0 &&
+        needsSceneAnimation(renderer) &&
         renderer.scene.getBoundingClientRect().width > 0
     )
   ) {
@@ -424,10 +519,7 @@ function animateStarfields(timestamp) {
 
   if (timestamp - lastAnimationFrameAt >= 50) {
     sceneRenderers.forEach((renderer) => {
-      if (
-        renderer.sessionStars.length > 0 &&
-        renderer.scene.getBoundingClientRect().width > 0
-      ) {
+      if (needsSceneAnimation(renderer) && renderer.scene.getBoundingClientRect().width > 0) {
         drawScene(renderer, timestamp);
       }
     });
@@ -442,10 +534,21 @@ function handleVisibilityChange() {
       window.cancelAnimationFrame(animationFrameId);
       animationFrameId = null;
     }
+    if (shootingStarTimerId !== null) {
+      window.clearTimeout(shootingStarTimerId);
+      shootingStarTimerId = null;
+    }
     lastAnimationFrameAt = 0;
     return;
   }
+  sceneRenderers.forEach((renderer) => {
+    renderer.nextShootingAt = Math.max(
+      renderer.nextShootingAt,
+      performance.now() + 3000 + Math.random() * 5000
+    );
+  });
   scheduleStarfieldAnimation();
+  scheduleShootingStar();
 }
 
 function createSessionStars(sessions) {
@@ -454,6 +557,7 @@ function createSessionStars(sessions) {
       (session) =>
         Number.isFinite(session.durationMs) &&
         session.durationMs >= 0 &&
+        Number.isFinite(session.startedAt) &&
         SUBJECT_COLORS[session.subject]
     )
     .sort((first, second) => first.startedAt - second.startedAt)
@@ -462,6 +566,10 @@ function createSessionStars(sessions) {
       const xSeed = hashSessionId(id);
       const ySeed = hashSessionId(`${id}:y`);
       return {
+        id,
+        subject: session.subject,
+        durationMs: session.durationMs,
+        startedAt: session.startedAt,
         x: 0.06 + (xSeed / 0xffffffff) * 0.88,
         y: 0.08 + (ySeed / 0xffffffff) * 0.82,
         phase: (hashSessionId(`${id}:phase`) / 0xffffffff) * Math.PI * 2,
@@ -469,6 +577,224 @@ function createSessionStars(sessions) {
         size: 1.2 + Math.min(1.5, Math.sqrt(session.durationMs / HOURS_IN_MS) * 0.32),
       };
     });
+}
+
+function handleScenePointerMove(renderer, event) {
+  setPointerParallax(renderer, event.clientX, event.clientY);
+  if (event.pointerType === "touch") {
+    scheduleStarfieldAnimation();
+    return;
+  }
+
+  renderer.pinnedStarIndex = -1;
+  renderer.hoveredStarIndex = findSessionStarAt(renderer, event.clientX, event.clientY);
+  if (renderer.hoveredStarIndex >= 0) {
+    const bounds = renderer.scene.getBoundingClientRect();
+    showSessionTooltip(
+      renderer,
+      renderer.hoveredStarIndex,
+      event.clientX - bounds.left,
+      event.clientY - bounds.top
+    );
+  } else {
+    hideSessionTooltip(renderer);
+  }
+  scheduleStarfieldAnimation();
+}
+
+function handleScenePointerLeave(renderer, event) {
+  if (event.pointerType === "touch") return;
+  renderer.targetParallaxX = 0;
+  renderer.targetParallaxY = 0;
+  renderer.hoveredStarIndex = -1;
+  if (renderer.pinnedStarIndex < 0) hideSessionTooltip(renderer);
+  scheduleStarfieldAnimation();
+}
+
+function handleScenePointerDown(renderer, event) {
+  if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+  setPointerParallax(renderer, event.clientX, event.clientY);
+  renderer.pinnedStarIndex = findSessionStarAt(renderer, event.clientX, event.clientY);
+  renderer.hoveredStarIndex = -1;
+  if (renderer.pinnedStarIndex >= 0) {
+    const bounds = renderer.scene.getBoundingClientRect();
+    showSessionTooltip(
+      renderer,
+      renderer.pinnedStarIndex,
+      event.clientX - bounds.left,
+      event.clientY - bounds.top
+    );
+  } else {
+    hideSessionTooltip(renderer);
+  }
+  scheduleStarfieldAnimation();
+}
+
+function setPointerParallax(renderer, clientX, clientY) {
+  const bounds = renderer.scene.getBoundingClientRect();
+  if (bounds.width <= 0 || bounds.height <= 0) return;
+  renderer.targetParallaxX = Math.max(
+    -1,
+    Math.min(1, ((clientX - bounds.left) / bounds.width - 0.5) * 2)
+  );
+  renderer.targetParallaxY = Math.max(
+    -1,
+    Math.min(1, ((clientY - bounds.top) / bounds.height - 0.5) * 2)
+  );
+}
+
+function handleDeviceOrientation(event) {
+  if (!Number.isFinite(event.gamma) || !Number.isFinite(event.beta)) return;
+  const x = Math.max(-1, Math.min(1, event.gamma / 35));
+  const y = Math.max(-1, Math.min(1, (event.beta - 45) / 40));
+  sceneRenderers.forEach((renderer) => {
+    renderer.targetParallaxX = x;
+    renderer.targetParallaxY = y;
+  });
+  scheduleStarfieldAnimation();
+}
+
+function findSessionStarAt(renderer, clientX, clientY) {
+  const bounds = renderer.scene.getBoundingClientRect();
+  const x = clientX - bounds.left;
+  const y = clientY - bounds.top;
+  const shift = Math.min(bounds.width, bounds.height) * 0.04;
+  let closestIndex = -1;
+  let closestDistance = Infinity;
+
+  renderer.sessionStars.forEach((star, index) => {
+    const starX = star.x * bounds.width + renderer.parallaxX * shift;
+    const starY = star.y * bounds.height + renderer.parallaxY * shift;
+    const distance = Math.hypot(x - starX, y - starY);
+    const hitRadius = Math.max(12, star.size * 2 + 8);
+    if (distance <= hitRadius && distance < closestDistance) {
+      closestIndex = index;
+      closestDistance = distance;
+    }
+  });
+  return closestIndex;
+}
+
+function showSessionTooltip(renderer, index, x, y) {
+  const star = renderer.sessionStars[index];
+  if (!star) return;
+  const bounds = renderer.scene.getBoundingClientRect();
+  const date = STAR_DATE_FORMATTER.format(new Date(star.startedAt));
+  const tooltipText =
+    `${star.subject} · ${formatStarDuration(star.durationMs)} · ${date}`;
+  if (renderer.tooltip.textContent !== tooltipText) {
+    renderer.tooltip.textContent = tooltipText;
+  }
+  renderer.tooltip.hidden = false;
+
+  const left = Math.max(8, Math.min(x + 12, bounds.width - renderer.tooltip.offsetWidth - 8));
+  const preferredTop = y - renderer.tooltip.offsetHeight - 12;
+  const top = preferredTop >= 8
+    ? preferredTop
+    : Math.min(bounds.height - renderer.tooltip.offsetHeight - 8, y + 18);
+  renderer.tooltip.style.left = `${left}px`;
+  renderer.tooltip.style.top = `${Math.max(8, top)}px`;
+}
+
+function hideSessionTooltip(renderer) {
+  renderer.tooltip.hidden = true;
+}
+
+function getActiveStarIndex(renderer) {
+  return renderer.pinnedStarIndex >= 0
+    ? renderer.pinnedStarIndex
+    : renderer.hoveredStarIndex;
+}
+
+function formatStarDuration(durationMs) {
+  const totalMinutes = Math.floor(Math.max(0, durationMs) / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+function advanceParallax(renderer) {
+  renderer.parallaxX += (renderer.targetParallaxX - renderer.parallaxX) * 0.14;
+  renderer.parallaxY += (renderer.targetParallaxY - renderer.parallaxY) * 0.14;
+  if (Math.abs(renderer.targetParallaxX - renderer.parallaxX) < 0.001) {
+    renderer.parallaxX = renderer.targetParallaxX;
+  }
+  if (Math.abs(renderer.targetParallaxY - renderer.parallaxY) < 0.001) {
+    renderer.parallaxY = renderer.targetParallaxY;
+  }
+}
+
+function needsSceneAnimation(renderer) {
+  return (
+    renderer.sessionStars.length > 0 ||
+    renderer.shootingStars.length > 0 ||
+    renderer.shimmerParticles.length > 0 ||
+    Math.abs(renderer.targetParallaxX - renderer.parallaxX) >= 0.001 ||
+    Math.abs(renderer.targetParallaxY - renderer.parallaxY) >= 0.001
+  );
+}
+
+function scheduleShootingStar() {
+  if (
+    shootingStarTimerId !== null ||
+    document.visibilityState === "hidden" ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return;
+  }
+  const visibleRenderers = sceneRenderers.filter(
+    (renderer) => renderer.scene.getBoundingClientRect().width > 0
+  );
+  if (visibleRenderers.length === 0) return;
+
+  const nextShootingAt = Math.min(...visibleRenderers.map((renderer) => renderer.nextShootingAt));
+  shootingStarTimerId = window.setTimeout(() => {
+    shootingStarTimerId = null;
+    if (document.visibilityState === "hidden") return;
+    const now = performance.now();
+    sceneRenderers.forEach((renderer) => {
+      if (
+        now < renderer.nextShootingAt ||
+        renderer.scene.getBoundingClientRect().width <= 0
+      ) {
+        return;
+      }
+      renderer.shootingStars.push({
+        startedAt: now,
+        duration: 900,
+        startX: 0.08 + Math.random() * 0.45,
+        startY: 0.08 + Math.random() * 0.4,
+      });
+      renderer.nextShootingAt = now + 12000 + Math.random() * 16000;
+      scheduleStarfieldAnimation();
+    });
+    scheduleShootingStar();
+  }, Math.max(0, nextShootingAt - performance.now()));
+}
+
+function handleSessionCompleted(event) {
+  const sessionId = event.detail?.sessionId;
+  if (!sessionId) return;
+  const now = performance.now();
+  sceneRenderers.forEach((renderer) => {
+    const star = renderer.sessionStars.find((item) => item.id === sessionId);
+    if (!star) return;
+    for (let index = 0; index < 14; index += 1) {
+      const angle = (Math.PI * 2 * index) / 14 + Math.random() * 0.16;
+      const distance = 0.012 + Math.random() * 0.02;
+      renderer.shimmerParticles.push({
+        x: star.x,
+        y: star.y,
+        vx: Math.cos(angle) * distance,
+        vy: Math.sin(angle) * distance,
+        startedAt: now,
+        duration: 780 + Math.random() * 300,
+        color: star.color,
+        size: 0.7 + Math.random() * 1.2,
+      });
+    }
+    scheduleStarfieldAnimation();
+  });
 }
 
 function hashSessionId(value) {
@@ -479,7 +805,7 @@ function hashSessionId(value) {
   return hash >>> 0;
 }
 
-function drawNebula(context, width, height, richness) {
+function drawNebula(context, width, height, richness, offsetX, offsetY) {
   const clouds = [
     { x: 0.27, y: 0.36, radius: 0.48, color: "57, 48, 142", alpha: 0.42 },
     { x: 0.67, y: 0.58, radius: 0.44, color: "17, 116, 158", alpha: 0.32 },
@@ -492,8 +818,8 @@ function drawNebula(context, width, height, richness) {
   context.save();
   context.globalCompositeOperation = "lighter";
   clouds.forEach(({ x, y, radius, color, alpha }, index) => {
-    const centerX = width * x;
-    const centerY = height * y;
+    const centerX = width * x + offsetX;
+    const centerY = height * y + offsetY;
     const radiusX = scale * radius;
     const radiusY = scale * radius * (index % 2 === 0 ? 0.58 : 0.72);
     context.save();
@@ -511,11 +837,11 @@ function drawNebula(context, width, height, richness) {
   context.restore();
 }
 
-function drawDust(context, width, height, richness) {
+function drawDust(context, width, height, richness, offsetX, offsetY) {
   const visibleCount = Math.round(68 + richness * (DUST_STARS.length - 68));
   DUST_STARS.slice(0, visibleCount).forEach((star) => {
-    const x = star.x * width;
-    const y = star.y * height;
+    const x = star.x * width + offsetX;
+    const y = star.y * height + offsetY;
     const radius = star.size * (0.85 + richness * 0.3);
     context.globalAlpha = star.alpha * (0.62 + richness * 0.32);
     context.fillStyle = star.tint;
@@ -526,9 +852,9 @@ function drawDust(context, width, height, richness) {
   context.globalAlpha = 1;
 }
 
-function drawOrbits(context, width, height, richness) {
-  const centerX = width * 0.5;
-  const centerY = height * 0.53;
+function drawOrbits(context, width, height, richness, offsetX, offsetY) {
+  const centerX = width * 0.5 + offsetX;
+  const centerY = height * 0.53 + offsetY;
   const orbitOpacity = 0.035 + richness * 0.16;
   context.save();
   context.translate(centerX, centerY);
@@ -549,36 +875,57 @@ function drawOrbits(context, width, height, richness) {
   context.restore();
 }
 
-function drawSessionConstellation(context, width, height, stars, richness, timestamp) {
-  const recentStars = stars.slice(-5);
-  context.save();
-  context.globalAlpha = 0.18 + richness * 0.3;
-  context.lineWidth = Math.max(0.65, Math.min(width, height) / 420);
-  recentStars.slice(1).forEach((star, index) => {
-    const previous = recentStars[index];
-    const startX = previous.x * width;
-    const startY = previous.y * height;
-    const endX = star.x * width;
-    const endY = star.y * height;
-    const gradient = context.createLinearGradient(startX, startY, endX, endY);
-    gradient.addColorStop(0, `rgba(${previous.color.rgb}, 0)`);
-    gradient.addColorStop(0.5, "rgba(192, 210, 255, 0.52)");
-    gradient.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
-    context.strokeStyle = gradient;
-    context.beginPath();
-    context.moveTo(startX, startY);
-    context.lineTo(endX, endY);
-    context.stroke();
-  });
-  context.restore();
+function drawSessionConstellation(
+  context,
+  width,
+  height,
+  stars,
+  richness,
+  timestamp,
+  offsetX,
+  offsetY,
+  activeStarIndex
+) {
+  const firstRecentIndex = Math.max(0, stars.length - 5);
+  for (let index = firstRecentIndex + 1; index < stars.length; index += 1) {
+    drawConstellationThread(
+      context,
+      width,
+      height,
+      stars[index - 1],
+      stars[index],
+      richness,
+      offsetX,
+      offsetY,
+      activeStarIndex === index || activeStarIndex === index - 1
+    );
+  }
+  if (activeStarIndex >= 0) {
+    [activeStarIndex - 1, activeStarIndex].forEach((index) => {
+      if (index < 0 || index >= stars.length - 1) return;
+      if (index >= firstRecentIndex && index + 1 < stars.length) return;
+      drawConstellationThread(
+        context,
+        width,
+        height,
+        stars[index],
+        stars[index + 1],
+        richness,
+        offsetX,
+        offsetY,
+        true
+      );
+    });
+  }
 
   const glowScale = Math.max(0.65, Math.min(1.4, Math.min(width, height) / 300));
-  stars.forEach((star) => {
-    const x = star.x * width;
-    const y = star.y * height;
+  stars.forEach((star, index) => {
+    const isActive = index === activeStarIndex;
+    const x = star.x * width + offsetX;
+    const y = star.y * height + offsetY;
     const twinkle =
       0.76 + ((Math.sin(timestamp / 760 + star.phase) + 1) / 2) * 0.24;
-    const glowRadius = (7 + star.size * 3) * glowScale * twinkle;
+    const glowRadius = (7 + star.size * 3) * glowScale * twinkle * (isActive ? 1.5 : 1);
     const glow = context.createRadialGradient(
       x,
       y,
@@ -609,6 +956,97 @@ function drawSessionConstellation(context, width, height, stars, richness, times
     context.fill();
     context.restore();
   });
+}
+
+function drawConstellationThread(
+  context,
+  width,
+  height,
+  previous,
+  star,
+  richness,
+  offsetX,
+  offsetY,
+  highlighted
+) {
+  const startX = previous.x * width + offsetX;
+  const startY = previous.y * height + offsetY;
+  const endX = star.x * width + offsetX;
+  const endY = star.y * height + offsetY;
+  const gradient = context.createLinearGradient(startX, startY, endX, endY);
+  gradient.addColorStop(0, `rgba(${previous.color.rgb}, 0)`);
+  gradient.addColorStop(0.5, `rgba(192, 210, 255, ${highlighted ? 0.82 : 0.42})`);
+  gradient.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
+  context.save();
+  context.globalAlpha = highlighted ? 0.95 : 0.18 + richness * 0.3;
+  context.lineWidth = Math.max(
+    highlighted ? 1 : 0.65,
+    Math.min(width, height) / (highlighted ? 320 : 420)
+  );
+  context.strokeStyle = gradient;
+  context.beginPath();
+  context.moveTo(startX, startY);
+  context.lineTo(endX, endY);
+  context.stroke();
+  context.restore();
+}
+
+function drawShootingStars(context, renderer, width, height, timestamp) {
+  renderer.shootingStars = renderer.shootingStars.filter((star) => {
+    const progress = (timestamp - star.startedAt) / star.duration;
+    if (progress < 0 || progress >= 1) return false;
+
+    const travel = Math.min(width, height) * 0.72 * progress;
+    const headX = star.startX * width + travel;
+    const headY = star.startY * height + travel * 0.52;
+    const tailLength = Math.min(width, height) * 0.1;
+    const tailX = headX - tailLength;
+    const tailY = headY - tailLength * 0.52;
+    const gradient = context.createLinearGradient(tailX, tailY, headX, headY);
+    gradient.addColorStop(0, "rgba(194, 220, 255, 0)");
+    gradient.addColorStop(0.72, "rgba(194, 220, 255, 0.36)");
+    gradient.addColorStop(1, "rgba(241, 248, 255, 0.9)");
+
+    context.save();
+    context.globalAlpha = Math.sin(Math.PI * progress) * 0.72;
+    context.globalCompositeOperation = "lighter";
+    context.strokeStyle = gradient;
+    context.lineWidth = 1;
+    context.lineCap = "round";
+    context.shadowColor = "rgba(182, 216, 255, 0.75)";
+    context.shadowBlur = 8;
+    context.beginPath();
+    context.moveTo(tailX, tailY);
+    context.lineTo(headX, headY);
+    context.stroke();
+    context.restore();
+    return true;
+  });
+}
+
+function drawShimmerParticles(context, renderer, width, height, timestamp) {
+  const particles = [];
+  renderer.shimmerParticles.forEach((particle) => {
+    const progress = (timestamp - particle.startedAt) / particle.duration;
+    if (progress < 0 || progress >= 1) return;
+    particles.push(particle);
+    const x = (particle.x + particle.vx * progress) * width +
+      renderer.parallaxX * Math.min(width, height) * 0.04;
+    const y = (particle.y + particle.vy * progress) * height +
+      renderer.parallaxY * Math.min(width, height) * 0.04;
+    const radius = Math.max(0.2, particle.size * (1 - progress));
+    context.save();
+    context.globalAlpha = (1 - progress) * 0.9;
+    context.globalCompositeOperation = "lighter";
+    context.fillStyle = particle.color.hex;
+    context.shadowColor = particle.color.hex;
+    context.shadowBlur = 8;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  });
+  renderer.shimmerParticles = particles;
 }
 
 function createDustStars() {
