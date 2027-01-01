@@ -5,11 +5,13 @@ import {
   getCompletedFocusMs,
   getFocusForRange,
   getSessionFocusInRange,
+  getSessionIntervals,
   getStreakStats,
 } from "./focus-stats.js";
 
 const SUBJECTS = ["Physics", "Chemistry", "Biology", "Mathematics"];
 const HOURS_IN_MS = 60 * 60 * 1000;
+const MONTH_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "long" });
 const ACHIEVEMENTS = [
   { id: "first-session", title: "First Session", metric: "sessions", target: 1 },
   { id: "ten-sessions", title: "Ten Sessions", metric: "sessions", target: 10 },
@@ -38,9 +40,36 @@ const elements = {
   achievementTotal: document.getElementById("achievement-total"),
   achievementGrid: document.getElementById("achievement-grid"),
   feedback: document.getElementById("analytics-feedback"),
+  yearlyMonthGrid: document.getElementById("analytics-yearly-month-grid"),
+  yearlyPreviousYear: document.getElementById("analytics-previous-year"),
+  yearlyNextYear: document.getElementById("analytics-next-year"),
+  yearlyYearSelect: document.getElementById("analytics-year-select"),
+  yearlyWeekBreakdown: document.getElementById("analytics-yearly-week-breakdown"),
+  yearlyWeekTitle: document.getElementById("analytics-yearly-week-title"),
+  yearlyWeekGrid: document.getElementById("analytics-yearly-week-grid"),
 };
+let selectedYear = new Date().getFullYear();
+let selectedMonth = null;
 
 export function initAnalytics() {
+  elements.yearlyPreviousYear.addEventListener("click", () => changeYear(-1));
+  elements.yearlyNextYear.addEventListener("click", () => changeYear(1));
+  elements.yearlyYearSelect.addEventListener("change", () => {
+    const year = Number(elements.yearlyYearSelect.value);
+    if (!Number.isInteger(year)) return;
+    selectedYear = year;
+    refreshAnalytics();
+  });
+  elements.yearlyMonthGrid.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const tile = event.target.closest("button[data-month]");
+    if (!tile || !elements.yearlyMonthGrid.contains(tile)) return;
+    const month = Number(tile.dataset.month);
+    if (!Number.isInteger(month) || month < 0 || month > 11) return;
+    selectedMonth = selectedMonth === month ? null : month;
+    refreshAnalytics();
+  });
+
   window.addEventListener("aether:timer-data-changed", refreshAnalytics);
   window.addEventListener("storage", (event) => {
     if (event.key === "aether.timer.v1") refreshAnalytics();
@@ -88,6 +117,7 @@ function refreshAnalytics() {
     renderWeeklyChart(sessions, now);
     renderStreak(getStreakStats(sessions, now));
     renderSubjectBreakdown(sessions, ranges.month, now);
+    renderYearlyOverview(sessions, selectedYear, now);
     renderAchievements(data.completedSessions);
     elements.feedback.hidden = true;
   } catch (error) {
@@ -237,6 +267,187 @@ function renderSubjectBreakdown(sessions, range, now) {
     row.append(details, track);
     elements.subjectBreakdown.appendChild(row);
   });
+}
+
+function renderYearlyOverview(sessions, year, now) {
+  const monthlyFocus = getYearlyFocusByMonth(sessions, year, now);
+  const maximumFocus = Math.max(0, ...monthlyFocus);
+  const today = new Date(now);
+  updateYearSelector(today.getFullYear());
+
+  elements.yearlyMonthGrid.setAttribute(
+    "aria-label",
+    `Monthly focus totals for ${year}`
+  );
+  if (elements.yearlyMonthGrid.children.length !== 12) {
+    elements.yearlyMonthGrid.replaceChildren(
+      ...Array.from({ length: 12 }, (_, month) => createYearlyMonthTile(month))
+    );
+  }
+
+  [...elements.yearlyMonthGrid.children].forEach((tile, month) => {
+    const monthName = MONTH_FORMATTER.format(createLocalDate(year, month));
+    const focusMs = monthlyFocus[month];
+    const intensity = maximumFocus > 0 ? focusMs / maximumFocus : 0;
+    const isCurrentMonth =
+      year === today.getFullYear() && month === today.getMonth();
+
+    tile.dataset.month = String(month);
+    tile.classList.toggle("is-current-month", isCurrentMonth);
+    tile.classList.toggle("is-selected-month", selectedMonth === month);
+    tile.setAttribute("aria-pressed", String(selectedMonth === month));
+    tile.setAttribute(
+      "aria-label",
+      `${monthName} ${year}: ${formatDuration(focusMs)} focus${isCurrentMonth ? ", current month" : ""}. Select for weekly breakdown.`
+    );
+    tile.title = `${monthName} ${year} · ${formatDuration(focusMs)} focus`;
+    tile.querySelector(".yearly-month-name").textContent = monthName;
+    tile.querySelector(".yearly-month-duration").textContent = formatDuration(focusMs);
+    tile.querySelector(".yearly-month-current").hidden = !isCurrentMonth;
+    tile.style.setProperty("--month-level", `${intensity * 100}%`);
+    tile.style.setProperty("--month-glow", String(0.035 + intensity * 0.14));
+    tile.style.setProperty("--month-selected-glow", String(0.085 + intensity * 0.14));
+    tile.style.setProperty("--month-fill-opacity", String(0.18 + intensity * 0.7));
+  });
+
+  renderYearlyWeekBreakdown(sessions, year, now);
+}
+
+function createYearlyMonthTile(month) {
+  const tile = document.createElement("button");
+  tile.className = "yearly-month-tile";
+  tile.type = "button";
+  tile.dataset.month = String(month);
+
+  const heading = document.createElement("span");
+  heading.className = "yearly-month-heading";
+  const name = document.createElement("span");
+  name.className = "yearly-month-name";
+  const current = document.createElement("span");
+  current.className = "yearly-month-current";
+  current.textContent = "Current";
+  current.hidden = true;
+  heading.append(name, current);
+
+  const duration = document.createElement("strong");
+  duration.className = "yearly-month-duration";
+  const label = document.createElement("span");
+  label.className = "yearly-month-label";
+  label.textContent = "focus";
+
+  const intensityTrack = document.createElement("span");
+  intensityTrack.className = "yearly-month-intensity";
+  intensityTrack.setAttribute("aria-hidden", "true");
+  const intensity = document.createElement("span");
+  intensity.className = "yearly-month-intensity-fill";
+  intensityTrack.appendChild(intensity);
+
+  tile.append(heading, duration, label, intensityTrack);
+  return tile;
+}
+
+function renderYearlyWeekBreakdown(sessions, year, now) {
+  if (selectedMonth === null) {
+    elements.yearlyWeekBreakdown.hidden = true;
+    elements.yearlyWeekGrid.replaceChildren();
+    return;
+  }
+
+  const daysInMonth = createLocalDate(year, selectedMonth + 1, 0).getDate();
+  const weekCount = Math.ceil(daysInMonth / 7);
+  elements.yearlyWeekTitle.textContent =
+    `${MONTH_FORMATTER.format(createLocalDate(year, selectedMonth))} ${year}`;
+  elements.yearlyWeekBreakdown.hidden = false;
+  elements.yearlyWeekGrid.replaceChildren();
+
+  for (let week = 0; week < weekCount; week += 1) {
+    const firstDay = week * 7 + 1;
+    const lastDay = Math.min(daysInMonth, firstDay + 6);
+    const rangeStart = createLocalDate(year, selectedMonth, firstDay).getTime();
+    const rangeEnd = createLocalDate(year, selectedMonth, lastDay + 1).getTime();
+    const focusMs = getFocusForRange(
+      sessions,
+      rangeStart,
+      Math.min(rangeEnd, now),
+      now
+    );
+
+    const item = document.createElement("div");
+    item.className = "yearly-week-item";
+    item.setAttribute("role", "listitem");
+
+    const heading = document.createElement("div");
+    heading.className = "yearly-week-item-heading";
+    const name = document.createElement("span");
+    name.textContent = `Week ${week + 1}`;
+    const dates = document.createElement("span");
+    dates.textContent = `Days ${firstDay}–${lastDay}`;
+    heading.append(name, dates);
+
+    const duration = document.createElement("strong");
+    duration.textContent = formatDuration(focusMs);
+    item.setAttribute(
+      "aria-label",
+      `Week ${week + 1}, days ${firstDay} to ${lastDay}: ${formatDuration(focusMs)}`
+    );
+    item.append(heading, duration);
+    elements.yearlyWeekGrid.appendChild(item);
+  }
+}
+
+function getYearlyFocusByMonth(sessions, year, now) {
+  const totals = Array(12).fill(0);
+  const yearStart = createLocalDate(year, 0).getTime();
+  const yearEnd = createLocalDate(year + 1, 0).getTime();
+
+  sessions.forEach((session) => {
+    getSessionIntervals(session, now).forEach((interval) => {
+      let cursor = Math.max(interval.start, yearStart);
+      const intervalEnd = Math.min(interval.end, yearEnd, now);
+      while (cursor < intervalEnd) {
+        const date = new Date(cursor);
+        const nextMonth = createLocalDate(date.getFullYear(), date.getMonth() + 1).getTime();
+        const segmentEnd = Math.min(intervalEnd, nextMonth);
+        if (segmentEnd <= cursor) break;
+        totals[date.getMonth()] += segmentEnd - cursor;
+        cursor = segmentEnd;
+      }
+    });
+  });
+  return totals;
+}
+
+function createLocalDate(year, month, day = 1) {
+  const date = new Date(0);
+  date.setFullYear(year, month, day);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function updateYearSelector(currentYear) {
+  const firstYear = Math.min(currentYear - 10, selectedYear);
+  const lastYear = Math.max(currentYear + 1, selectedYear);
+  const options = elements.yearlyYearSelect.options;
+  if (
+    options.length === 0 ||
+    Number(options[0].value) !== firstYear ||
+    Number(options[options.length - 1].value) !== lastYear
+  ) {
+    const yearOptions = document.createDocumentFragment();
+    for (let year = firstYear; year <= lastYear; year += 1) {
+      const option = document.createElement("option");
+      option.value = String(year);
+      option.textContent = String(year);
+      yearOptions.appendChild(option);
+    }
+    elements.yearlyYearSelect.replaceChildren(yearOptions);
+  }
+  elements.yearlyYearSelect.value = String(selectedYear);
+}
+
+function changeYear(offset) {
+  selectedYear = Math.max(1, Math.min(9999, selectedYear + offset));
+  refreshAnalytics();
 }
 
 function renderAchievements(completedSessions) {

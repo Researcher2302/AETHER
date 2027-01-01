@@ -252,6 +252,49 @@
               <div class="analytics-subject-breakdown" id="analytics-subject-breakdown"></div>
             </article>
           </div>
+          <article class="panel yearly-overview-panel" aria-labelledby="analytics-yearly-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Across the year</p>
+                <h2 id="analytics-yearly-title">Yearly Overview</h2>
+              </div>
+              <div class="year-selector">
+                <button
+                  class="year-navigation-button"
+                  type="button"
+                  id="analytics-previous-year"
+                  aria-label="Previous year"
+                >&lt;</button>
+                <select id="analytics-year-select" aria-label="Select analytics year"></select>
+                <button
+                  class="year-navigation-button"
+                  type="button"
+                  id="analytics-next-year"
+                  aria-label="Next year"
+                >&gt;</button>
+              </div>
+            </div>
+            <div
+              class="yearly-month-grid"
+              id="analytics-yearly-month-grid"
+              role="group"
+              aria-label="Monthly focus totals"
+            ></div>
+            <section
+              class="yearly-week-breakdown"
+              id="analytics-yearly-week-breakdown"
+              aria-live="polite"
+              hidden
+            >
+              <div class="yearly-week-heading">
+                <div>
+                  <p class="eyebrow">Weekly breakdown</p>
+                  <h3 id="analytics-yearly-week-title"></h3>
+                </div>
+              </div>
+              <div class="yearly-week-grid" id="analytics-yearly-week-grid" role="list"></div>
+            </section>
+          </article>
           <article class="panel achievements-panel">
             <div class="panel-heading">
               <div>
