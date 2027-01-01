@@ -15,6 +15,7 @@ const elements = {
   pauseButton: document.getElementById("pause-button"),
   resumeButton: document.getElementById("resume-button"),
   finishButton: document.getElementById("finish-button"),
+  soundToggle: document.getElementById("sound-toggle"),
   feedback: document.getElementById("timer-feedback"),
   reviewModal: document.getElementById("timer-review-modal"),
   reviewSummary: document.getElementById("timer-review-summary"),
@@ -38,8 +39,14 @@ let selectedSubject = "";
 let completedSession = null;
 let timerInterval = null;
 let storageAvailable = true;
+let audioContext = null;
+let noiseSource = null;
+let noiseFilter = null;
+let noiseGain = null;
+let soundTogglePending = false;
 
 export function initTimer() {
+  elements.soundToggle.addEventListener("click", toggleCosmicNoise);
   try {
     data = loadTimerData();
     reviewLongRunningSession();
@@ -93,6 +100,124 @@ export function initTimer() {
   renderTimer();
   if (data.activeSession?.status === "review") showReviewDialog();
   syncTimerInterval();
+}
+
+async function toggleCosmicNoise() {
+  if (noiseSource) {
+    stopCosmicNoise();
+    return;
+  }
+  if (soundTogglePending) return;
+
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    setFeedback("Cosmic Noise is not supported by this browser.");
+    return;
+  }
+
+  soundTogglePending = true;
+  elements.soundToggle.disabled = true;
+  let source;
+  let filter;
+  let gain;
+  let sourceStarted = false;
+  try {
+    if (!audioContext || audioContext.state === "closed") {
+      audioContext = new AudioContextClass();
+    }
+    await audioContext.resume();
+
+    const buffer = createBrownNoiseBuffer(audioContext);
+    source = audioContext.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    filter = audioContext.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(180, audioContext.currentTime);
+    gain = audioContext.createGain();
+    gain.gain.setValueAtTime(0, audioContext.currentTime);
+    gain.gain.linearRampToValueAtTime(0.1, audioContext.currentTime + 0.6);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioContext.destination);
+
+    noiseSource = source;
+    noiseFilter = filter;
+    noiseGain = gain;
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      if (noiseSource === source) {
+        noiseSource = null;
+        noiseFilter = null;
+        noiseGain = null;
+        updateSoundToggle(false);
+      }
+    };
+    source.start();
+    sourceStarted = true;
+    updateSoundToggle(true);
+    setFeedback("");
+  } catch (error) {
+    if (sourceStarted) source.stop();
+    source?.disconnect();
+    filter?.disconnect();
+    gain?.disconnect();
+    noiseSource = null;
+    noiseFilter = null;
+    noiseGain = null;
+    updateSoundToggle(false);
+    console.error(error);
+    setFeedback(`Cosmic Noise could not start: ${error.message}`);
+  } finally {
+    soundTogglePending = false;
+    elements.soundToggle.disabled = false;
+  }
+}
+
+function stopCosmicNoise() {
+  const source = noiseSource;
+  const filter = noiseFilter;
+  const gain = noiseGain;
+  if (!source || !audioContext || !gain) return;
+
+  const stopAt = audioContext.currentTime + 0.35;
+  gain.gain.cancelScheduledValues(audioContext.currentTime);
+  gain.gain.setTargetAtTime(0, audioContext.currentTime, 0.08);
+  noiseSource = null;
+  noiseFilter = null;
+  noiseGain = null;
+  source.onended = () => {
+    source.disconnect();
+    filter?.disconnect();
+    gain.disconnect();
+  };
+  source.stop(stopAt);
+  updateSoundToggle(false);
+}
+
+function createBrownNoiseBuffer(context) {
+  const durationSeconds = 4;
+  const buffer = context.createBuffer(
+    1,
+    context.sampleRate * durationSeconds,
+    context.sampleRate
+  );
+  const samples = buffer.getChannelData(0);
+  let brown = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const white = Math.random() * 2 - 1;
+    // Integrating white noise produces the low-frequency emphasis of brown noise.
+    brown = (brown + 0.02 * white) / 1.02;
+    samples[index] = brown * 3.5;
+  }
+  return buffer;
+}
+
+function updateSoundToggle(enabled) {
+  elements.soundToggle.textContent = enabled ? "Cosmic Noise" : "Sound: Off";
+  elements.soundToggle.setAttribute("aria-pressed", String(enabled));
 }
 
 function startSession() {

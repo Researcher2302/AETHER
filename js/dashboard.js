@@ -137,9 +137,22 @@ function renderLiveStats() {
     targetPercent > 100
       ? `${targetPercent}% of target · focus can continue`
       : `${targetPercent}% complete`;
+  updateMilestoneGlow(todayFocusMs, targetMs);
   const currentStreak = getStreakStats(sessions, now).currentDays;
   elements.currentStreak.textContent =
     `${currentStreak} ${currentStreak === 1 ? "day" : "days"}`;
+}
+
+function updateMilestoneGlow(focusMs, targetMs) {
+  const progress = Math.min(1, Math.max(0, focusMs / targetMs));
+  elements.horizonList.style.setProperty(
+    "--focus-glow-opacity",
+    String(0.12 + progress * 0.48)
+  );
+  elements.horizonList.style.setProperty(
+    "--focus-glow-radius",
+    `${3 + progress * 8}px`
+  );
 }
 
 function getFocusForWeek(timerData, today, now) {
@@ -222,6 +235,7 @@ function renderMilestones() {
   }
 
   upcoming.forEach((milestone, index) => {
+    const daysRemaining = getDaysRemaining(milestone.targetDate, todayKey);
     const row = document.createElement("div");
     row.className = `horizon-item${index === 0 ? " is-nearest" : ""}`;
 
@@ -231,12 +245,19 @@ function renderMilestones() {
     name.textContent = milestone.name;
     const date = document.createElement("span");
     date.textContent = formatMilestoneDate(milestone.targetDate);
-    info.append(name, date);
+    const trajectory = document.createElement("div");
+    trajectory.className = "milestone-trajectory";
+    trajectory.style.setProperty(
+      "--trajectory-progress",
+      `${(30 / (daysRemaining + 30)) * 100}%`
+    );
+    trajectory.setAttribute("aria-hidden", "true");
+    info.append(name, date, trajectory);
 
     const countdown = document.createElement("div");
     countdown.className = "milestone-countdown";
     const days = document.createElement("strong");
-    days.textContent = String(getDaysRemaining(milestone.targetDate, todayKey));
+    days.textContent = String(daysRemaining);
     const daysLabel = document.createElement("span");
     daysLabel.textContent = "days left";
     countdown.append(days, daysLabel);

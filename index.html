@@ -112,6 +112,13 @@
                   <p class="eyebrow">Focus timer</p>
                   <h2 id="timer-status">Choose a subject</h2>
                 </div>
+                <button
+                  class="secondary-button sound-toggle"
+                  type="button"
+                  id="sound-toggle"
+                  aria-pressed="false"
+                  aria-label="Toggle cosmic brown noise"
+                >Sound: Off</button>
               </div>
 
               <div class="timer-display" id="timer-display" aria-live="polite">00:00:00</div>
@@ -255,6 +262,8 @@
                 <div class="progress-fill" data-universe-progress style="width: 0%"></div>
               </div>
               <p class="progress-caption" data-universe-progress-caption>0h of 5h to Star Formation</p>
+              <button class="secondary-button postcard-button" type="button" id="save-postcard-button">Save postcard</button>
+              <p class="postcard-feedback" id="postcard-feedback" role="status" aria-live="polite" hidden></p>
             </div>
           </div>
           <section class="panel cosmic-timeline-panel" aria-labelledby="cosmic-timeline-title">

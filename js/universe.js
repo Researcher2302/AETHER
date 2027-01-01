@@ -1,7 +1,7 @@
 "use strict";
 
 import { loadTimerData, saveTimerData } from "./storage.js";
-import { getSessionIntervals } from "./focus-stats.js";
+import { getSessionIntervals, getStreakStats } from "./focus-stats.js";
 
 const HOURS_IN_MS = 60 * 60 * 1000;
 const STAGES = [
@@ -19,14 +19,6 @@ const SUBJECT_COLORS = {
   Biology: { hex: "#a78bfa", rgb: "167, 139, 250" },
   Mathematics: { hex: "#fbbf24", rgb: "251, 191, 36" },
 };
-const CONSTELLATION_POSITIONS = [
-  [0.25, 0.48],
-  [0.36, 0.35],
-  [0.49, 0.43],
-  [0.62, 0.31],
-  [0.76, 0.47],
-];
-
 const COLLECTIBLES = [
   { name: "First Star", type: "Star", kind: "star", unlockStageId: "star-formation" },
   { name: "Binary Stars", type: "Star system", kind: "binary", unlockStageId: "constellations" },
@@ -48,9 +40,15 @@ const collectionElements = {
   total: document.getElementById("collection-total"),
   grid: document.getElementById("celestial-collection-grid"),
 };
+const postcardElements = {
+  button: document.getElementById("save-postcard-button"),
+  feedback: document.getElementById("postcard-feedback"),
+};
 const sceneRenderers = [];
 const DUST_STARS = createDustStars();
 let sceneResizeObserver = null;
+let animationFrameId = null;
+let lastAnimationFrameAt = 0;
 
 export function getUniverseProgress(totalFocusMs) {
   const safeTotalMs =
@@ -106,13 +104,17 @@ export function initUniverse() {
     sceneResizeObserver = new ResizeObserver((entries) => {
       entries.forEach(({ target }) => {
         const renderer = sceneRenderers.find((item) => item.scene === target);
-        if (renderer) drawScene(renderer);
+        if (renderer) {
+          drawScene(renderer);
+          scheduleStarfieldAnimation();
+        }
       });
     });
     scenes.forEach((scene) => sceneResizeObserver.observe(scene));
   } else {
     window.addEventListener("resize", () => {
       sceneRenderers.forEach(drawScene);
+      scheduleStarfieldAnimation();
     });
   }
 
@@ -120,6 +122,8 @@ export function initUniverse() {
   window.addEventListener("storage", (event) => {
     if (event.key === "aether.timer.v1") renderUniverse();
   });
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  postcardElements.button.addEventListener("click", savePostcard);
 
   renderUniverse();
 }
@@ -182,8 +186,9 @@ function renderUniverse() {
       const renderer = sceneRenderers.find((item) => item.scene === scene);
       if (renderer) {
         renderer.richness = richness;
-        renderer.sessions = data.completedSessions;
+        renderer.sessionStars = createSessionStars(data.completedSessions);
         drawScene(renderer);
+        scheduleStarfieldAnimation();
       }
       scene.setAttribute(
         "aria-label",
@@ -372,11 +377,11 @@ function createScene(scene) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("The universe visual could not be rendered.");
 
-  return { scene, canvas, context, richness: 0, sessions: [] };
+  return { scene, canvas, context, richness: 0, sessionStars: [] };
 }
 
-function drawScene(renderer) {
-  const { scene, canvas, context, richness, sessions } = renderer;
+function drawScene(renderer, timestamp = performance.now()) {
+  const { scene, canvas, context, richness, sessionStars } = renderer;
   const { width, height } = scene.getBoundingClientRect();
   if (width <= 0 || height <= 0) return;
 
@@ -393,7 +398,85 @@ function drawScene(renderer) {
   drawNebula(context, width, height, richness);
   drawDust(context, width, height, richness);
   drawOrbits(context, width, height, richness);
-  drawSessionConstellation(context, width, height, sessions, richness);
+  drawSessionConstellation(context, width, height, sessionStars, richness, timestamp);
+}
+
+function scheduleStarfieldAnimation() {
+  if (
+    animationFrameId !== null ||
+    document.visibilityState === "hidden" ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+    typeof window.requestAnimationFrame !== "function" ||
+    !sceneRenderers.some(
+      (renderer) =>
+        renderer.sessionStars.length > 0 &&
+        renderer.scene.getBoundingClientRect().width > 0
+    )
+  ) {
+    return;
+  }
+  animationFrameId = window.requestAnimationFrame(animateStarfields);
+}
+
+function animateStarfields(timestamp) {
+  animationFrameId = null;
+  if (document.visibilityState === "hidden") return;
+
+  if (timestamp - lastAnimationFrameAt >= 50) {
+    sceneRenderers.forEach((renderer) => {
+      if (
+        renderer.sessionStars.length > 0 &&
+        renderer.scene.getBoundingClientRect().width > 0
+      ) {
+        drawScene(renderer, timestamp);
+      }
+    });
+    lastAnimationFrameAt = timestamp;
+  }
+  scheduleStarfieldAnimation();
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === "hidden") {
+    if (animationFrameId !== null) {
+      window.cancelAnimationFrame(animationFrameId);
+      animationFrameId = null;
+    }
+    lastAnimationFrameAt = 0;
+    return;
+  }
+  scheduleStarfieldAnimation();
+}
+
+function createSessionStars(sessions) {
+  return sessions
+    .filter(
+      (session) =>
+        Number.isFinite(session.durationMs) &&
+        session.durationMs >= 0 &&
+        SUBJECT_COLORS[session.subject]
+    )
+    .sort((first, second) => first.startedAt - second.startedAt)
+    .map((session) => {
+      const id = String(session.id);
+      const xSeed = hashSessionId(id);
+      const ySeed = hashSessionId(`${id}:y`);
+      return {
+        x: 0.06 + (xSeed / 0xffffffff) * 0.88,
+        y: 0.08 + (ySeed / 0xffffffff) * 0.82,
+        phase: (hashSessionId(`${id}:phase`) / 0xffffffff) * Math.PI * 2,
+        color: SUBJECT_COLORS[session.subject],
+        size: 1.2 + Math.min(1.5, Math.sqrt(session.durationMs / HOURS_IN_MS) * 0.32),
+      };
+    });
+}
+
+function hashSessionId(value) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+  }
+  return hash >>> 0;
 }
 
 function drawNebula(context, width, height, richness) {
@@ -466,74 +549,63 @@ function drawOrbits(context, width, height, richness) {
   context.restore();
 }
 
-function drawSessionConstellation(context, width, height, sessions, richness) {
-  const recentSessions = sessions
-    .filter(
-      (session) =>
-        Number.isFinite(session.durationMs) &&
-        session.durationMs > 0 &&
-        SUBJECT_COLORS[session.subject]
-    )
-    .sort((first, second) => first.startedAt - second.startedAt)
-    .slice(-CONSTELLATION_POSITIONS.length);
-  const stars = recentSessions.map((session, index) => {
-    const [x, y] = CONSTELLATION_POSITIONS[
-      CONSTELLATION_POSITIONS.length - recentSessions.length + index
-    ];
-    return {
-      x: x * width,
-      y: y * height,
-      color: SUBJECT_COLORS[session.subject],
-      size: 1.8 + Math.min(1.5, Math.sqrt(session.durationMs / HOURS_IN_MS) * 0.65),
-    };
-  });
-
+function drawSessionConstellation(context, width, height, stars, richness, timestamp) {
+  const recentStars = stars.slice(-5);
   context.save();
   context.globalAlpha = 0.18 + richness * 0.3;
   context.lineWidth = Math.max(0.65, Math.min(width, height) / 420);
-  stars.slice(1).forEach((star, index) => {
-    const previous = stars[index];
-    const gradient = context.createLinearGradient(previous.x, previous.y, star.x, star.y);
+  recentStars.slice(1).forEach((star, index) => {
+    const previous = recentStars[index];
+    const startX = previous.x * width;
+    const startY = previous.y * height;
+    const endX = star.x * width;
+    const endY = star.y * height;
+    const gradient = context.createLinearGradient(startX, startY, endX, endY);
     gradient.addColorStop(0, `rgba(${previous.color.rgb}, 0)`);
     gradient.addColorStop(0.5, "rgba(192, 210, 255, 0.52)");
     gradient.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
     context.strokeStyle = gradient;
     context.beginPath();
-    context.moveTo(previous.x, previous.y);
-    context.lineTo(star.x, star.y);
+    context.moveTo(startX, startY);
+    context.lineTo(endX, endY);
     context.stroke();
   });
   context.restore();
 
   const glowScale = Math.max(0.65, Math.min(1.4, Math.min(width, height) / 300));
   stars.forEach((star) => {
+    const x = star.x * width;
+    const y = star.y * height;
+    const twinkle =
+      0.76 + ((Math.sin(timestamp / 760 + star.phase) + 1) / 2) * 0.24;
+    const glowRadius = (7 + star.size * 3) * glowScale * twinkle;
     const glow = context.createRadialGradient(
-      star.x,
-      star.y,
+      x,
+      y,
       0,
-      star.x,
-      star.y,
-      15 * glowScale
+      x,
+      y,
+      glowRadius
     );
-    glow.addColorStop(0, `rgba(${star.color.rgb}, 0.7)`);
-    glow.addColorStop(0.3, `rgba(${star.color.rgb}, 0.2)`);
+    glow.addColorStop(0, `rgba(${star.color.rgb}, 0.82)`);
+    glow.addColorStop(0.3, `rgba(${star.color.rgb}, 0.27)`);
     glow.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
     context.fillStyle = glow;
     context.beginPath();
-    context.arc(star.x, star.y, 15 * glowScale, 0, Math.PI * 2);
+    context.arc(x, y, glowRadius, 0, Math.PI * 2);
     context.fill();
 
     context.save();
-    context.globalAlpha = 0.72 + richness * 0.28;
+    context.globalAlpha = (0.72 + richness * 0.28) * twinkle;
     context.shadowColor = star.color.hex;
-    context.shadowBlur = 7 * glowScale;
+    context.shadowBlur = 7 * glowScale * twinkle;
     context.fillStyle = star.color.hex;
     context.beginPath();
-    context.arc(star.x, star.y, star.size * glowScale, 0, Math.PI * 2);
+    context.arc(x, y, star.size * glowScale, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = "#f5f8ff";
     context.beginPath();
-    context.arc(star.x, star.y, Math.max(0.65, star.size * 0.35), 0, Math.PI * 2);
+    context.arc(x, y, Math.max(0.65, star.size * 0.35), 0, Math.PI * 2);
     context.fill();
     context.restore();
   });
@@ -552,6 +624,216 @@ function createDustStars() {
     alpha: 0.4 + next() * 0.55,
     tint: next() > 0.82 ? "#b9c8ff" : "#e7efff",
   }));
+}
+
+function savePostcard() {
+  postcardElements.button.disabled = true;
+  postcardElements.feedback.textContent = "Preparing your postcard…";
+  postcardElements.feedback.hidden = false;
+
+  try {
+    const data = loadTimerData();
+    const progress = getUniverseProgress(getLifetimeFocusMs(data.completedSessions));
+    const streakSessions = data.activeSession
+      ? [...data.completedSessions, data.activeSession]
+      : data.completedSessions;
+    const currentStreak = getStreakStats(streakSessions, Date.now()).currentDays;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The postcard canvas could not be created.");
+    drawPostcard(context, progress, currentStreak, createSessionStars(data.completedSessions));
+
+    canvas.toBlob((blob) => {
+      try {
+        if (!blob) throw new Error("The postcard image could not be encoded.");
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "aether-universe-postcard.png";
+        link.hidden = true;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        postcardElements.feedback.textContent =
+          "Postcard saved as aether-universe-postcard.png.";
+        postcardElements.feedback.hidden = false;
+      } catch (error) {
+        reportPostcardError(error);
+      } finally {
+        postcardElements.button.disabled = false;
+      }
+    }, "image/png");
+  } catch (error) {
+    reportPostcardError(error);
+  }
+}
+
+function reportPostcardError(error) {
+  console.error(error);
+  postcardElements.button.disabled = false;
+  postcardElements.feedback.textContent = `The postcard could not be saved: ${error.message}`;
+  postcardElements.feedback.hidden = false;
+}
+
+function drawPostcard(context, progress, currentStreak, stars) {
+  const width = 1080;
+  const height = 1350;
+  const background = context.createLinearGradient(0, 0, width, height);
+  background.addColorStop(0, "#08111f");
+  background.addColorStop(0.55, "#0b1427");
+  background.addColorStop(1, "#080d1a");
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
+
+  drawPostcardNebula(context, width, height);
+  DUST_STARS.slice(0, 130).forEach((star) => {
+    context.globalAlpha = star.alpha * 0.42;
+    context.fillStyle = star.tint;
+    context.beginPath();
+    context.arc(star.x * width, star.y * height, star.size, 0, Math.PI * 2);
+    context.fill();
+  });
+  context.globalAlpha = 1;
+
+  context.fillStyle = "#eef4ff";
+  context.font = "700 27px system-ui, sans-serif";
+  context.fillText("A E T H E R", 86, 104);
+  context.fillStyle = "#8190ab";
+  context.font = "500 14px system-ui, sans-serif";
+  context.fillText("FOCUS, MADE VISIBLE", 86, 133);
+  context.fillStyle = "rgba(191, 207, 235, 0.22)";
+  context.fillRect(86, 164, 908, 1);
+
+  context.fillStyle = "#91a1bd";
+  context.font = "600 15px system-ui, sans-serif";
+  context.fillText("YOUR UNIVERSE", 88, 226);
+  context.fillStyle = "#f1f5ff";
+  context.font = "600 72px system-ui, sans-serif";
+  context.fillText(progress.stage.name, 84, 316);
+
+  context.fillStyle = "#91a1bd";
+  context.font = "500 15px system-ui, sans-serif";
+  context.fillText("LIFETIME FOCUS", 88, 393);
+  context.fillStyle = "#eaf3ff";
+  context.font = "600 88px system-ui, sans-serif";
+  context.fillText(`${formatHours(progress.totalFocusHours)} h`, 82, 490);
+  context.fillStyle = "#8f9bb3";
+  context.font = "400 17px system-ui, sans-serif";
+  context.fillText("One session at a time.", 90, 526);
+
+  context.fillStyle = "rgba(255, 255, 255, 0.035)";
+  context.fillRect(86, 574, 908, 116);
+  context.strokeStyle = "rgba(184, 204, 239, 0.14)";
+  context.lineWidth = 1;
+  context.strokeRect(86, 574, 908, 116);
+  context.fillStyle = "#8f9bb3";
+  context.font = "600 13px system-ui, sans-serif";
+  context.fillText("CURRENT STREAK", 118, 619);
+  context.fillStyle = "#eaf3ff";
+  context.font = "600 35px system-ui, sans-serif";
+  context.fillText(`${currentStreak} ${currentStreak === 1 ? "day" : "days"}`, 118, 663);
+
+  context.fillStyle = "#91a1bd";
+  context.font = "600 14px system-ui, sans-serif";
+  context.fillText("YOUR SESSION CONSTELLATION", 88, 763);
+  drawPostcardStarMap(context, stars.slice(-24));
+  if (stars.length === 0) {
+    context.fillStyle = "#8f9bb3";
+    context.font = "400 16px system-ui, sans-serif";
+    context.fillText("Your first completed session will light the way.", 88, 1002);
+  }
+
+  const legend = Object.entries(SUBJECT_COLORS);
+  legend.forEach(([subject, color], index) => {
+    const x = 88 + index * 232;
+    context.fillStyle = color.hex;
+    context.beginPath();
+    context.arc(x + 4, 1194, 4, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#a7b4ca";
+    context.font = "500 13px system-ui, sans-serif";
+    context.fillText(subject.toUpperCase(), x + 18, 1199);
+  });
+  context.fillStyle = "rgba(191, 207, 235, 0.18)";
+  context.fillRect(86, 1240, 908, 1);
+  context.fillStyle = "#77849c";
+  context.font = "400 13px system-ui, sans-serif";
+  context.fillText("AETHER  ·  YOUR FOCUS, YOUR UNIVERSE", 88, 1275);
+}
+
+function drawPostcardNebula(context, width, height) {
+  const clouds = [
+    { x: 0.22, y: 0.19, radius: 330, color: "57, 48, 142", alpha: 0.22 },
+    { x: 0.76, y: 0.35, radius: 290, color: "17, 116, 158", alpha: 0.17 },
+    { x: 0.63, y: 0.77, radius: 260, color: "118, 62, 174", alpha: 0.19 },
+  ];
+  context.save();
+  context.globalCompositeOperation = "lighter";
+  clouds.forEach(({ x, y, radius, color, alpha }, index) => {
+    const centerX = x * width;
+    const centerY = y * height;
+    context.save();
+    context.translate(centerX, centerY);
+    context.rotate(index % 2 === 0 ? -0.24 : 0.28);
+    context.scale(radius, radius * 0.58);
+    const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gradient.addColorStop(0, `rgba(${color}, ${alpha})`);
+    gradient.addColorStop(0.48, `rgba(${color}, ${alpha * 0.35})`);
+    gradient.addColorStop(1, `rgba(${color}, 0)`);
+    context.fillStyle = gradient;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+  });
+  context.restore();
+}
+
+function drawPostcardStarMap(context, stars) {
+  const recentStars = stars.slice(-5);
+  context.save();
+  context.globalAlpha = 0.55;
+  context.lineWidth = 1;
+  recentStars.slice(1).forEach((star, index) => {
+    const previous = recentStars[index];
+    const startX = 100 + previous.x * 880;
+    const startY = 820 + previous.y * 300;
+    const endX = 100 + star.x * 880;
+    const endY = 820 + star.y * 300;
+    const gradient = context.createLinearGradient(startX, startY, endX, endY);
+    gradient.addColorStop(0, `rgba(${previous.color.rgb}, 0)`);
+    gradient.addColorStop(0.5, "rgba(192, 210, 255, 0.6)");
+    gradient.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
+    context.strokeStyle = gradient;
+    context.beginPath();
+    context.moveTo(startX, startY);
+    context.lineTo(endX, endY);
+    context.stroke();
+  });
+  context.restore();
+
+  stars.forEach((star) => {
+    const x = 100 + star.x * 880;
+    const y = 820 + star.y * 300;
+    const radius = 9 + star.size * 2.5;
+    const glow = context.createRadialGradient(x, y, 0, x, y, radius);
+    glow.addColorStop(0, `rgba(${star.color.rgb}, 0.72)`);
+    glow.addColorStop(0.32, `rgba(${star.color.rgb}, 0.24)`);
+    glow.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = star.color.hex;
+    context.beginPath();
+    context.arc(x, y, 2 + star.size, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#f5f8ff";
+    context.beginPath();
+    context.arc(x, y, 1.7, 0, Math.PI * 2);
+    context.fill();
+  });
 }
 
 function formatLifetime(durationMs) {

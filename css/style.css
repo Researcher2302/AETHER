@@ -340,6 +340,21 @@ button {
   min-height: 270px;
 }
 
+.sound-toggle {
+  min-height: 32px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.sound-toggle[aria-pressed="true"] {
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #b8eaff;
+  background: rgba(56, 189, 248, 0.08);
+}
+
 .timer-display {
   margin: 26px 0 20px;
   text-align: center;
@@ -482,6 +497,44 @@ button {
 .milestone-countdown span {
   color: var(--muted);
   font-size: 11px;
+}
+
+.milestone-trajectory {
+  position: relative;
+  height: 8px;
+  overflow: visible;
+  margin-top: 3px;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(123, 148, 194, 0.12), transparent 70%),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.12), rgba(167, 139, 250, 0.1));
+}
+
+.milestone-trajectory::before,
+.milestone-trajectory::after {
+  position: absolute;
+  top: 50%;
+  content: "";
+}
+
+.milestone-trajectory::before {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, rgba(135, 169, 220, 0.35), rgba(135, 169, 220, 0.08));
+}
+
+.milestone-trajectory::after {
+  left: var(--trajectory-progress, 0%);
+  width: 5px;
+  height: 5px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #b8eaff;
+  box-shadow: 0 0 var(--focus-glow-radius, 3px)
+    rgba(56, 189, 248, var(--focus-glow-opacity, 0.12));
+  transition: left 700ms ease, box-shadow 700ms ease;
 }
 
 .milestone-countdown {
@@ -1049,6 +1102,25 @@ button {
 .stage-details strong {
   margin: 28px 0 0;
   font-size: 15px;
+}
+
+.postcard-button {
+  min-height: 36px;
+  align-self: flex-start;
+  margin-top: 20px;
+  border-radius: 999px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+
+.postcard-feedback {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.postcard-feedback[hidden] {
+  display: none;
 }
 
 .cosmic-timeline-panel {
