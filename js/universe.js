@@ -13,6 +13,20 @@ const STAGES = [
   { id: "galaxy", name: "Galaxy", startHours: 200 },
 ];
 
+const SUBJECT_COLORS = {
+  Physics: { hex: "#38bdf8", rgb: "56, 189, 248" },
+  Chemistry: { hex: "#34d399", rgb: "52, 211, 153" },
+  Biology: { hex: "#a78bfa", rgb: "167, 139, 250" },
+  Mathematics: { hex: "#fbbf24", rgb: "251, 191, 36" },
+};
+const CONSTELLATION_POSITIONS = [
+  [0.25, 0.48],
+  [0.36, 0.35],
+  [0.49, 0.43],
+  [0.62, 0.31],
+  [0.76, 0.47],
+];
+
 const COLLECTIBLES = [
   { name: "First Star", type: "Star", kind: "star", unlockStageId: "star-formation" },
   { name: "Binary Stars", type: "Star system", kind: "binary", unlockStageId: "constellations" },
@@ -22,21 +36,6 @@ const COLLECTIBLES = [
   { name: "First Planet", type: "Planet", kind: "planet", unlockStageId: "solar-systems" },
   { name: "Ringed World", type: "Planet", kind: "ringed-planet", unlockStageId: "galaxy" },
   { name: "Spiral Galaxy", type: "Galaxy", kind: "galaxy", unlockStageId: "galaxy" },
-];
-
-const STAR_POSITIONS = [
-  [15, 28, 2],
-  [28, 70, 1.5],
-  [36, 35, 2],
-  [45, 62, 1.5],
-  [54, 25, 2],
-  [66, 39, 1.5],
-  [78, 69, 2],
-  [85, 32, 1.5],
-  [22, 48, 1.5],
-  [60, 76, 2],
-  [72, 20, 1.5],
-  [40, 82, 1.5],
 ];
 
 const timelineElements = {
@@ -49,6 +48,9 @@ const collectionElements = {
   total: document.getElementById("collection-total"),
   grid: document.getElementById("celestial-collection-grid"),
 };
+const sceneRenderers = [];
+const DUST_STARS = createDustStars();
+let sceneResizeObserver = null;
 
 export function getUniverseProgress(totalFocusMs) {
   const safeTotalMs =
@@ -96,7 +98,23 @@ export function getLifetimeFocusMs(sessions) {
 
 export function initUniverse() {
   const scenes = [...document.querySelectorAll("[data-universe-visual]")];
-  scenes.forEach(createScene);
+  scenes.forEach((scene) => {
+    const renderer = createScene(scene);
+    sceneRenderers.push(renderer);
+  });
+  if (typeof ResizeObserver !== "undefined") {
+    sceneResizeObserver = new ResizeObserver((entries) => {
+      entries.forEach(({ target }) => {
+        const renderer = sceneRenderers.find((item) => item.scene === target);
+        if (renderer) drawScene(renderer);
+      });
+    });
+    scenes.forEach((scene) => sceneResizeObserver.observe(scene));
+  } else {
+    window.addEventListener("resize", () => {
+      sceneRenderers.forEach(drawScene);
+    });
+  }
 
   window.addEventListener("aether:timer-data-changed", renderUniverse);
   window.addEventListener("storage", (event) => {
@@ -155,34 +173,18 @@ function renderUniverse() {
     });
 
     document.querySelectorAll("[data-universe-visual]").forEach((scene) => {
-      const visual = progress.visualProgress;
-      const stageHours = progress.stage.startHours;
-      const hasConstellations = stageHours >= 20;
-      const hasNebula = stageHours >= 50;
-      const hasSolarSystems = stageHours >= 100;
       scene.dataset.stage = progress.stage.id;
-      scene.style.setProperty("--stage-progress", String(visual));
-      scene.style.setProperty("--glow-opacity", String(0.35 + visual * 0.5));
-      scene.style.setProperty("--star-opacity", String(0.35 + visual * 0.55));
-      scene.style.setProperty("--core-scale", String(0.88 + visual * 0.22));
-      scene.style.setProperty(
-        "--constellation-opacity",
-        String(hasConstellations ? 0.08 + visual * 0.52 : 0)
-      );
-      scene.style.setProperty(
-        "--nebula-opacity",
-        String(hasNebula ? 0.08 + visual * 0.25 : 0)
-      );
-      scene.style.setProperty("--nebula-scale", String(0.75 + visual * 0.2));
-      scene.style.setProperty(
-        "--orbit-opacity",
-        String(hasSolarSystems ? 0.12 + visual * 0.45 : 0)
-      );
-      scene.style.setProperty("--orbit-scale", String(0.82 + visual * 0.16));
-      scene.style.setProperty(
-        "--planet-opacity",
-        String(hasSolarSystems ? 0.12 + visual * 0.45 : 0)
-      );
+      const stageIndex = STAGES.findIndex((stage) => stage.id === progress.stage.id);
+      const richness =
+        stageIndex === STAGES.length - 1
+          ? 1
+          : (stageIndex + progress.progress) / (STAGES.length - 1);
+      const renderer = sceneRenderers.find((item) => item.scene === scene);
+      if (renderer) {
+        renderer.richness = richness;
+        renderer.sessions = data.completedSessions;
+        drawScene(renderer);
+      }
       scene.setAttribute(
         "aria-label",
         `${progress.stage.name} universe, ${lifetimeText} of lifetime focus`
@@ -363,36 +365,193 @@ function reportTimelineError(error) {
 }
 
 function createScene(scene) {
-  STAR_POSITIONS.forEach(([x, y, size]) => {
-    const star = document.createElement("span");
-    star.className = "cosmic-star";
-    star.style.left = `${x}%`;
-    star.style.top = `${y}%`;
-    star.style.width = `${size}px`;
-    star.style.height = `${size}px`;
-    scene.appendChild(star);
+  const canvas = document.createElement("canvas");
+  canvas.className = "cosmic-scene-canvas";
+  canvas.setAttribute("aria-hidden", "true");
+  scene.replaceChildren(canvas);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("The universe visual could not be rendered.");
+
+  return { scene, canvas, context, richness: 0, sessions: [] };
+}
+
+function drawScene(renderer) {
+  const { scene, canvas, context, richness, sessions } = renderer;
+  const { width, height } = scene.getBoundingClientRect();
+  if (width <= 0 || height <= 0) return;
+
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(width * pixelRatio);
+  const pixelHeight = Math.round(height * pixelRatio);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  context.clearRect(0, 0, width, height);
+
+  drawNebula(context, width, height, richness);
+  drawDust(context, width, height, richness);
+  drawOrbits(context, width, height, richness);
+  drawSessionConstellation(context, width, height, sessions, richness);
+}
+
+function drawNebula(context, width, height, richness) {
+  const clouds = [
+    { x: 0.27, y: 0.36, radius: 0.48, color: "57, 48, 142", alpha: 0.42 },
+    { x: 0.67, y: 0.58, radius: 0.44, color: "17, 116, 158", alpha: 0.32 },
+    { x: 0.53, y: 0.25, radius: 0.35, color: "118, 62, 174", alpha: 0.3 },
+    { x: 0.83, y: 0.26, radius: 0.29, color: "39, 76, 158", alpha: 0.24 },
+    { x: 0.44, y: 0.71, radius: 0.3, color: "27, 104, 155", alpha: 0.21 },
+  ];
+  const scale = Math.min(width, height);
+
+  context.save();
+  context.globalCompositeOperation = "lighter";
+  clouds.forEach(({ x, y, radius, color, alpha }, index) => {
+    const centerX = width * x;
+    const centerY = height * y;
+    const radiusX = scale * radius;
+    const radiusY = scale * radius * (index % 2 === 0 ? 0.58 : 0.72);
+    context.save();
+    context.translate(centerX, centerY);
+    context.rotate(index % 2 === 0 ? -0.22 : 0.31);
+    context.scale(radiusX, radiusY);
+    const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gradient.addColorStop(0, `rgba(${color}, ${alpha * (0.72 + richness * 0.42)})`);
+    gradient.addColorStop(0.42, `rgba(${color}, ${alpha * (0.3 + richness * 0.4)})`);
+    gradient.addColorStop(1, `rgba(${color}, 0)`);
+    context.fillStyle = gradient;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+  });
+  context.restore();
+}
+
+function drawDust(context, width, height, richness) {
+  const visibleCount = Math.round(68 + richness * (DUST_STARS.length - 68));
+  DUST_STARS.slice(0, visibleCount).forEach((star) => {
+    const x = star.x * width;
+    const y = star.y * height;
+    const radius = star.size * (0.85 + richness * 0.3);
+    context.globalAlpha = star.alpha * (0.62 + richness * 0.32);
+    context.fillStyle = star.tint;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  });
+  context.globalAlpha = 1;
+}
+
+function drawOrbits(context, width, height, richness) {
+  const centerX = width * 0.5;
+  const centerY = height * 0.53;
+  const orbitOpacity = 0.035 + richness * 0.16;
+  context.save();
+  context.translate(centerX, centerY);
+  context.globalAlpha = orbitOpacity;
+  context.lineWidth = Math.max(0.6, Math.min(width, height) / 500);
+  context.shadowColor = "rgba(173, 191, 255, 0.7)";
+  context.shadowBlur = 8 + richness * 10;
+  context.strokeStyle = "rgba(194, 208, 255, 0.76)";
+  context.beginPath();
+  context.ellipse(0, 0, width * 0.31, height * 0.28, -0.23, 0, Math.PI * 2);
+  context.stroke();
+  context.rotate(0.72);
+  context.globalAlpha = orbitOpacity * 0.7;
+  context.strokeStyle = "rgba(163, 139, 250, 0.72)";
+  context.beginPath();
+  context.ellipse(0, 0, width * 0.39, height * 0.19, 0, 0, Math.PI * 2);
+  context.stroke();
+  context.restore();
+}
+
+function drawSessionConstellation(context, width, height, sessions, richness) {
+  const recentSessions = sessions
+    .filter(
+      (session) =>
+        Number.isFinite(session.durationMs) &&
+        session.durationMs > 0 &&
+        SUBJECT_COLORS[session.subject]
+    )
+    .sort((first, second) => first.startedAt - second.startedAt)
+    .slice(-CONSTELLATION_POSITIONS.length);
+  const stars = recentSessions.map((session, index) => {
+    const [x, y] = CONSTELLATION_POSITIONS[
+      CONSTELLATION_POSITIONS.length - recentSessions.length + index
+    ];
+    return {
+      x: x * width,
+      y: y * height,
+      color: SUBJECT_COLORS[session.subject],
+      size: 1.8 + Math.min(1.5, Math.sqrt(session.durationMs / HOURS_IN_MS) * 0.65),
+    };
   });
 
-  const constellation = document.createElement("span");
-  constellation.className = "cosmic-constellation";
-  ["one", "two", "three"].forEach((line) => {
-    const segment = document.createElement("span");
-    segment.className = `cosmic-line cosmic-line-${line}`;
-    constellation.appendChild(segment);
+  context.save();
+  context.globalAlpha = 0.18 + richness * 0.3;
+  context.lineWidth = Math.max(0.65, Math.min(width, height) / 420);
+  stars.slice(1).forEach((star, index) => {
+    const previous = stars[index];
+    const gradient = context.createLinearGradient(previous.x, previous.y, star.x, star.y);
+    gradient.addColorStop(0, `rgba(${previous.color.rgb}, 0)`);
+    gradient.addColorStop(0.5, "rgba(192, 210, 255, 0.52)");
+    gradient.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
+    context.strokeStyle = gradient;
+    context.beginPath();
+    context.moveTo(previous.x, previous.y);
+    context.lineTo(star.x, star.y);
+    context.stroke();
   });
+  context.restore();
 
-  const nebula = document.createElement("span");
-  nebula.className = "cosmic-nebula";
-  const firstOrbit = document.createElement("span");
-  firstOrbit.className = "cosmic-orbit";
-  const secondOrbit = document.createElement("span");
-  secondOrbit.className = "cosmic-orbit cosmic-orbit-two";
-  const planet = document.createElement("span");
-  planet.className = "cosmic-planet";
-  const core = document.createElement("span");
-  core.className = "cosmic-core";
+  const glowScale = Math.max(0.65, Math.min(1.4, Math.min(width, height) / 300));
+  stars.forEach((star) => {
+    const glow = context.createRadialGradient(
+      star.x,
+      star.y,
+      0,
+      star.x,
+      star.y,
+      15 * glowScale
+    );
+    glow.addColorStop(0, `rgba(${star.color.rgb}, 0.7)`);
+    glow.addColorStop(0.3, `rgba(${star.color.rgb}, 0.2)`);
+    glow.addColorStop(1, `rgba(${star.color.rgb}, 0)`);
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(star.x, star.y, 15 * glowScale, 0, Math.PI * 2);
+    context.fill();
 
-  scene.append(constellation, nebula, firstOrbit, secondOrbit, planet, core);
+    context.save();
+    context.globalAlpha = 0.72 + richness * 0.28;
+    context.shadowColor = star.color.hex;
+    context.shadowBlur = 7 * glowScale;
+    context.fillStyle = star.color.hex;
+    context.beginPath();
+    context.arc(star.x, star.y, star.size * glowScale, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#f5f8ff";
+    context.beginPath();
+    context.arc(star.x, star.y, Math.max(0.65, star.size * 0.35), 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  });
+}
+
+function createDustStars() {
+  let seed = 48271;
+  const next = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  return Array.from({ length: 180 }, () => ({
+    x: next(),
+    y: next(),
+    size: 0.48 + next() * 1.12,
+    alpha: 0.4 + next() * 0.55,
+    tint: next() > 0.82 ? "#b9c8ff" : "#e7efff",
+  }));
 }
 
 function formatLifetime(durationMs) {

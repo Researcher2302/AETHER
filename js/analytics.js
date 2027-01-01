@@ -115,12 +115,11 @@ function getCurrentRanges(now) {
   const nextMonday = new Date(monday);
   nextMonday.setDate(nextMonday.getDate() + 7);
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
 
   return {
     today: { start: todayStart.getTime(), end: tomorrow.getTime() },
     week: { start: monday.getTime(), end: nextMonday.getTime() },
-    month: { start: monthStart.getTime(), end: nextMonth.getTime() },
+    month: { start: monthStart.getTime(), end: tomorrow.getTime() },
   };
 }
 

@@ -221,8 +221,8 @@ button {
   overflow: hidden;
   border-radius: 12px;
   background:
-    radial-gradient(circle at 50% 55%, rgba(96, 110, 158, 0.12), transparent 9rem),
-    rgba(4, 10, 21, 0.52);
+    radial-gradient(ellipse at 50% 55%, rgba(34, 48, 104, 0.16), transparent 68%),
+    linear-gradient(135deg, #050a18, #080f20 54%, #090918);
 }
 
 .cosmic-preview {
@@ -231,183 +231,15 @@ button {
 }
 
 .cosmic-visual {
-  --stage-progress: 0;
   isolation: isolate;
 }
 
-.cosmic-visual::before {
+.cosmic-scene-canvas {
   position: absolute;
   inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: radial-gradient(
-    circle at 50% 55%,
-    rgba(137, 148, 194, 0.12),
-    rgba(103, 115, 164, 0.03) 24%,
-    transparent 58%
-  );
-  content: "";
-  opacity: var(--glow-opacity, 0.35);
-  transition: opacity 500ms ease;
-}
-
-.cosmic-star {
-  position: absolute;
-  z-index: 1;
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: #d4ddf0;
-  box-shadow: 0 0 7px rgba(192, 207, 239, 0.7);
-  opacity: var(--star-opacity, 0.35);
-  transition: opacity 450ms ease, transform 450ms ease;
-}
-
-.cosmic-visual[data-stage="first-light"] .cosmic-star:nth-child(n + 2),
-.cosmic-visual[data-stage="star-formation"] .cosmic-star:nth-child(n + 4),
-.cosmic-visual[data-stage="constellations"] .cosmic-star:nth-child(n + 7),
-.cosmic-visual[data-stage="nebula"] .cosmic-star:nth-child(n + 9),
-.cosmic-visual[data-stage="solar-systems"] .cosmic-star:nth-child(n + 11) {
-  opacity: 0;
-  transform: scale(0.4);
-}
-
-.cosmic-core {
-  position: absolute;
-  z-index: 2;
-  left: 50%;
-  top: 55%;
-  width: 30px;
-  height: 30px;
-  transform: translate(-50%, -50%) scale(var(--core-scale, 0.88));
-  border: 1px solid rgba(205, 214, 235, 0.68);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(208, 216, 236, 0.2), rgba(65, 73, 110, 0.06) 58%, transparent 64%);
-  box-shadow: 0 0 20px rgba(151, 168, 205, 0.18);
-  transition: transform 500ms ease, box-shadow 500ms ease;
-}
-
-.stage-cosmos .cosmic-core {
-  width: 72px;
-  height: 72px;
-}
-
-.cosmic-constellation,
-.cosmic-nebula,
-.cosmic-orbit,
-.cosmic-planet {
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.cosmic-constellation {
-  inset: 0;
-  opacity: var(--constellation-opacity, 0);
-  transition: opacity 500ms ease;
-}
-
-.cosmic-line {
-  position: absolute;
-  height: 1px;
-  transform-origin: left center;
-  background: rgba(169, 189, 225, 0.55);
-  box-shadow: 0 0 5px rgba(128, 154, 204, 0.24);
-}
-
-.cosmic-line-one {
-  left: 25%;
-  top: 36%;
-  width: 24%;
-  transform: rotate(25deg);
-}
-
-.cosmic-line-two {
-  left: 45%;
-  top: 46%;
-  width: 21%;
-  transform: rotate(-42deg);
-}
-
-.cosmic-line-three {
-  left: 62%;
-  top: 30%;
-  width: 18%;
-  transform: rotate(68deg);
-}
-
-.cosmic-nebula {
-  inset: 18%;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse at 32% 38%, rgba(123, 108, 159, 0.3), transparent 48%),
-    radial-gradient(ellipse at 66% 60%, rgba(74, 106, 153, 0.24), transparent 54%);
-  filter: blur(8px);
-  opacity: var(--nebula-opacity, 0);
-  transform: scale(var(--nebula-scale, 0.75));
-  transition: opacity 500ms ease, transform 500ms ease;
-}
-
-.cosmic-orbit {
-  left: 50%;
-  top: 55%;
-  width: 58%;
-  aspect-ratio: 1;
-  border: 1px solid rgba(177, 191, 222, 0.28);
-  border-radius: 50%;
-  opacity: var(--orbit-opacity, 0);
-  transform: translate(-50%, -50%) rotate(-16deg) scale(var(--orbit-scale, 0.82));
-  transition: opacity 500ms ease, transform 500ms ease;
-}
-
-.cosmic-orbit-two {
-  width: 78%;
-  border-color: rgba(143, 132, 183, 0.25);
-  transform: translate(-50%, -50%) rotate(34deg) scale(var(--orbit-scale, 0.82));
-}
-
-.cosmic-planet {
-  left: 74%;
-  top: 34%;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #b8c5df;
-  box-shadow: 0 0 10px rgba(178, 195, 230, 0.72);
-  opacity: var(--planet-opacity, 0);
-  transition: opacity 500ms ease;
-}
-
-.cosmic-visual[data-stage="constellations"] .cosmic-constellation,
-.cosmic-visual[data-stage="nebula"] .cosmic-constellation,
-.cosmic-visual[data-stage="solar-systems"] .cosmic-constellation,
-.cosmic-visual[data-stage="galaxy"] .cosmic-constellation {
-  opacity: var(--constellation-opacity);
-}
-
-.cosmic-visual[data-stage="nebula"] .cosmic-nebula,
-.cosmic-visual[data-stage="solar-systems"] .cosmic-nebula,
-.cosmic-visual[data-stage="galaxy"] .cosmic-nebula {
-  opacity: var(--nebula-opacity);
-}
-
-.cosmic-visual[data-stage="solar-systems"] .cosmic-orbit,
-.cosmic-visual[data-stage="galaxy"] .cosmic-orbit,
-.cosmic-visual[data-stage="solar-systems"] .cosmic-planet,
-.cosmic-visual[data-stage="galaxy"] .cosmic-planet {
-  opacity: var(--planet-opacity);
-}
-
-.cosmic-visual[data-stage="galaxy"] .cosmic-core {
-  box-shadow: 0 0 34px rgba(171, 184, 224, 0.34);
-}
-
-.cosmic-preview .cosmic-nebula {
-  inset: 12%;
-}
-
-.cosmic-preview .cosmic-orbit {
-  width: 56%;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .lifetime-row,
