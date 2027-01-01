@@ -278,6 +278,7 @@ function startSession() {
     data = nextData;
     setFeedback("");
     renderTimer();
+    triggerTimerHaptic();
   } catch (error) {
     reportStorageError(error);
   }
@@ -297,7 +298,7 @@ function pauseSession() {
   nextSession.status = "paused";
   nextSession.pausedAt = now;
   nextSession.pauses.push({ startedAt: now, endedAt: null });
-  persistAndRender({ ...data, activeSession: nextSession });
+  if (persistAndRender({ ...data, activeSession: nextSession })) triggerTimerHaptic();
 }
 
 function resumeSession() {
@@ -332,7 +333,10 @@ function finishSession() {
   nextSession.status = "review";
   nextSession.reviewEndedAt = now;
   nextSession.reviewReason = null;
-  if (persistAndRender({ ...data, activeSession: nextSession })) showReviewDialog();
+  if (persistAndRender({ ...data, activeSession: nextSession })) {
+    triggerTimerHaptic();
+    showReviewDialog();
+  }
 }
 
 function reviewLongRunningSession() {
@@ -672,6 +676,13 @@ function renderTimer() {
     elements.status.textContent = selectedSubject ? `${selectedSubject} · Ready` : "Choose a subject";
     elements.display.textContent = "00:00:00";
   }
+
+  document.title =
+    session && ["running", "paused"].includes(session.status)
+      ? `${elements.display.textContent} · ${session.subject}${
+          session.status === "paused" ? " (Paused)" : ""
+        } | AETHER`
+      : "AETHER";
 }
 
 function enterZenFocus() {
@@ -788,6 +799,10 @@ function isValidDateInput(value) {
 
 function setFeedback(message) {
   elements.feedback.textContent = message;
+}
+
+function triggerTimerHaptic() {
+  if (window.matchMedia("(pointer: coarse)").matches) navigator.vibrate?.(12);
 }
 
 function disableControls() {

@@ -10,6 +10,12 @@ import {
 } from "./focus-stats.js";
 
 const SUBJECTS = ["Physics", "Chemistry", "Biology", "Mathematics"];
+const SUBJECT_COLORS = {
+  Physics: { color: "#38bdf8", rgb: "56, 189, 248" },
+  Chemistry: { color: "#34d399", rgb: "52, 211, 153" },
+  Biology: { color: "#a78bfa", rgb: "167, 139, 250" },
+  Mathematics: { color: "#fbbf24", rgb: "251, 191, 36" },
+};
 const HOURS_IN_MS = 60 * 60 * 1000;
 const MONTH_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "long" });
 const ACHIEVEMENTS = [
@@ -26,6 +32,7 @@ const ACHIEVEMENTS = [
 ];
 
 const elements = {
+  view: document.getElementById("analytics-view"),
   dailyTime: document.getElementById("analytics-daily-time"),
   dailyCount: document.getElementById("analytics-daily-count"),
   weeklyTime: document.getElementById("analytics-weekly-time"),
@@ -33,6 +40,7 @@ const elements = {
   monthlyTime: document.getElementById("analytics-monthly-time"),
   monthlyCount: document.getElementById("analytics-monthly-count"),
   weeklyChart: document.getElementById("analytics-weekly-chart"),
+  dailyTargetLabel: document.getElementById("analytics-daily-target-label"),
   currentStreak: document.getElementById("analytics-current-streak"),
   bestStreak: document.getElementById("analytics-best-streak"),
   streakCaption: document.getElementById("analytics-streak-caption"),
@@ -50,8 +58,11 @@ const elements = {
 };
 let selectedYear = new Date().getFullYear();
 let selectedMonth = null;
+let selectedDayKey = null;
+let entranceTimeout = null;
 
 export function initAnalytics() {
+  elements.weeklyChart.addEventListener("click", handleWeeklyChartClick);
   elements.yearlyPreviousYear.addEventListener("click", () => changeYear(-1));
   elements.yearlyNextYear.addEventListener("click", () => changeYear(1));
   elements.yearlyYearSelect.addEventListener("change", () => {
@@ -70,6 +81,23 @@ export function initAnalytics() {
     refreshAnalytics();
   });
 
+  let analyticsWasActive =
+    !elements.view.hidden && elements.view.classList.contains("is-active");
+  const activeViewObserver = new MutationObserver(() => {
+    const analyticsIsActive =
+      !elements.view.hidden && elements.view.classList.contains("is-active");
+    if (analyticsIsActive === analyticsWasActive) return;
+    analyticsWasActive = analyticsIsActive;
+    if (analyticsIsActive) {
+      refreshAnalytics();
+      animateAnalyticsEntrance();
+    }
+  });
+  activeViewObserver.observe(elements.view, {
+    attributes: true,
+    attributeFilter: ["class", "hidden"],
+  });
+
   window.addEventListener("aether:timer-data-changed", refreshAnalytics);
   window.addEventListener("storage", (event) => {
     if (event.key === "aether.timer.v1") refreshAnalytics();
@@ -81,6 +109,7 @@ export function initAnalytics() {
   });
 
   refreshAnalytics();
+  if (analyticsWasActive) animateAnalyticsEntrance();
   window.setInterval(refreshAnalytics, 5000);
 }
 
@@ -114,7 +143,7 @@ function refreshAnalytics() {
       ranges.month,
       now
     );
-    renderWeeklyChart(sessions, now);
+    renderWeeklyChart(sessions, now, data.settings.dailyFocusTargetHours);
     renderStreak(getStreakStats(sessions, now));
     renderSubjectBreakdown(sessions, ranges.month, now);
     renderYearlyOverview(sessions, selectedYear, now);
@@ -164,7 +193,10 @@ function renderMetric(timeElement, countElement, sessions, range, now) {
   countElement.textContent = `${count} ${count === 1 ? "session" : "sessions"}`;
 }
 
-function renderWeeklyChart(sessions, now) {
+function renderWeeklyChart(sessions, now, dailyTargetHours) {
+  const focusedDate = elements.weeklyChart.contains(document.activeElement)
+    ? document.activeElement.dataset.date
+    : null;
   const today = new Date(now);
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(
@@ -178,16 +210,32 @@ function renderWeeklyChart(sessions, now) {
       date.getDate() + 1
     );
     const range = { start: date.getTime(), end: nextDate.getTime() };
-    return {
-      date,
-      focusMs: getFocusForRange(sessions, range.start, range.end, now),
-    };
+    const subjectTotals = getSubjectTotals(sessions, range, now);
+    const focusMs = subjectTotals.reduce((total, item) => total + item.focusMs, 0);
+    return { date, focusMs, subjectTotals };
   });
-  const maximum = Math.max(1, ...days.map((day) => day.focusMs));
+  const targetMs = dailyTargetHours * HOURS_IN_MS;
+  const maximum = Math.max(
+    HOURS_IN_MS,
+    targetMs,
+    ...days.map((day) => day.focusMs)
+  ) * 1.08;
   const dateLabels = [];
+  const plot = document.createElement("div");
+  plot.className = "analytics-chart-plot";
+  plot.setAttribute("role", "group");
+  plot.setAttribute("aria-label", "Daily subject totals");
+
+  const targetLine = document.createElement("span");
+  targetLine.className = "analytics-chart-target-line";
+  targetLine.setAttribute("aria-hidden", "true");
+  const targetRatio = targetMs / maximum;
+  targetLine.style.top = `${20 + (1 - targetRatio) * 128}px`;
+  elements.dailyTargetLabel.textContent = `Target · ${formatDuration(targetMs)}`;
+  plot.appendChild(targetLine);
 
   elements.weeklyChart.replaceChildren();
-  days.forEach(({ date, focusMs }) => {
+  days.forEach(({ date, focusMs, subjectTotals }, dayIndex) => {
     const label = new Intl.DateTimeFormat(undefined, {
       weekday: "short",
     }).format(date);
@@ -197,9 +245,18 @@ function renderWeeklyChart(sessions, now) {
     }).format(date);
     dateLabels.push(`${fullDate}: ${formatDuration(focusMs)}`);
 
-    const column = document.createElement("div");
+    const column = document.createElement("button");
     column.className = "analytics-chart-column";
-    column.title = `${fullDate}: ${formatDuration(focusMs)}`;
+    column.type = "button";
+    column.dataset.date = getLocalDateKey(date);
+    column.style.setProperty("--column-index", String(dayIndex));
+    column.style.setProperty("--column-delay", `${dayIndex * 35}ms`);
+    column.setAttribute("aria-pressed", String(selectedDayKey === column.dataset.date));
+    column.classList.toggle("is-selected", selectedDayKey === column.dataset.date);
+    column.setAttribute(
+      "aria-label",
+      `${fullDate}: ${formatDuration(focusMs)} focus. ${formatSubjectSummary(subjectTotals)}`
+    );
 
     const value = document.createElement("span");
     value.className = "analytics-chart-value";
@@ -207,22 +264,131 @@ function renderWeeklyChart(sessions, now) {
 
     const track = document.createElement("div");
     track.className = "analytics-chart-track";
-    const bar = document.createElement("div");
-    bar.className = "analytics-chart-bar";
-    const height = focusMs > 0 ? Math.max(5, (focusMs / maximum) * 100) : 0;
-    bar.style.height = `${height}%`;
-    track.appendChild(bar);
+    track.setAttribute("aria-hidden", "true");
+    subjectTotals.forEach(({ subject, focusMs: subjectFocusMs }, subjectIndex) => {
+      if (subjectFocusMs <= 0) return;
+      const segment = document.createElement("span");
+      segment.className = "analytics-chart-segment";
+      segment.style.height = `${(subjectFocusMs / maximum) * 100}%`;
+      segment.style.setProperty("--subject-color", SUBJECT_COLORS[subject].color);
+      segment.style.setProperty("--subject-rgb", SUBJECT_COLORS[subject].rgb);
+      segment.style.setProperty(
+        "--segment-delay",
+        `${dayIndex * 35 + subjectIndex * 45}ms`
+      );
+      track.appendChild(segment);
+    });
 
     const dayLabel = document.createElement("span");
     dayLabel.className = "analytics-chart-label";
     dayLabel.textContent = label;
-    column.append(value, track, dayLabel);
-    elements.weeklyChart.appendChild(column);
+    const tooltip = createAnalyticsTooltip(fullDate, focusMs, subjectTotals);
+    column.append(value, track, dayLabel, tooltip);
+    plot.appendChild(column);
   });
+
+  const legend = document.createElement("div");
+  legend.className = "analytics-chart-legend";
+  legend.setAttribute("role", "list");
+  legend.setAttribute("aria-label", "Subject colors");
+  SUBJECTS.forEach((subject) => {
+    const item = document.createElement("span");
+    item.className = "analytics-chart-legend-item";
+    item.setAttribute("role", "listitem");
+    item.style.setProperty("--subject-color", SUBJECT_COLORS[subject].color);
+    item.textContent = subject;
+    legend.appendChild(item);
+  });
+  elements.weeklyChart.append(plot, legend);
   elements.weeklyChart.setAttribute(
     "aria-label",
-    `Daily focus for the last seven days. ${dateLabels.join(". ")}.`
+    `Daily focus for the last seven days. Dashed line marks the ${formatDuration(targetMs)} daily target. ${dateLabels.join(". ")}.`
   );
+  if (focusedDate) {
+    elements.weeklyChart.querySelector(`[data-date="${focusedDate}"]`)?.focus({
+      preventScroll: true,
+    });
+  }
+}
+
+function handleWeeklyChartClick(event) {
+  if (!(event.target instanceof Element)) return;
+  const column = event.target.closest(".analytics-chart-column");
+  if (!column || !elements.weeklyChart.contains(column)) return;
+
+  selectedDayKey = selectedDayKey === column.dataset.date ? null : column.dataset.date;
+  elements.weeklyChart.querySelectorAll(".analytics-chart-column").forEach((item) => {
+    const isSelected = item.dataset.date === selectedDayKey;
+    item.classList.toggle("is-selected", isSelected);
+    item.setAttribute("aria-pressed", String(isSelected));
+  });
+}
+
+function getLocalDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function getSubjectTotals(sessions, range, now) {
+  return SUBJECTS.map((subject) => ({
+    subject,
+    focusMs: sessions.reduce((total, session) => {
+      if (session.subject !== subject) return total;
+      return total + getSessionFocusInRange(session, range.start, range.end, now);
+    }, 0),
+  }));
+}
+
+function formatSubjectSummary(subjectTotals) {
+  return subjectTotals
+    .map(({ subject, focusMs }) => `${subject} ${formatDuration(focusMs)}`)
+    .join(", ");
+}
+
+function createAnalyticsTooltip(title, focusMs, subjectTotals) {
+  const tooltip = document.createElement("span");
+  tooltip.className = "analytics-chart-tooltip";
+  tooltip.setAttribute("aria-hidden", "true");
+  updateAnalyticsTooltip(tooltip, title, focusMs, subjectTotals);
+  return tooltip;
+}
+
+function updateAnalyticsTooltip(tooltip, title, focusMs, subjectTotals) {
+  tooltip.replaceChildren();
+  const heading = document.createElement("span");
+  heading.className = "analytics-chart-tooltip-heading";
+  heading.textContent = title;
+  const total = document.createElement("strong");
+  total.className = "analytics-chart-tooltip-total";
+  total.textContent = `${formatDuration(focusMs)} focus`;
+  const breakdown = document.createElement("span");
+  breakdown.className = "analytics-chart-tooltip-breakdown";
+
+  subjectTotals.forEach(({ subject, focusMs: subjectFocusMs }) => {
+    const item = document.createElement("span");
+    item.className = "analytics-chart-tooltip-subject";
+    item.style.setProperty("--subject-color", SUBJECT_COLORS[subject].color);
+    const name = document.createElement("span");
+    name.textContent = subject;
+    const duration = document.createElement("strong");
+    duration.textContent = formatDuration(subjectFocusMs);
+    item.append(name, duration);
+    breakdown.appendChild(item);
+  });
+
+  tooltip.append(heading, total, breakdown);
+}
+
+function animateAnalyticsEntrance() {
+  if (elements.view.hidden) return;
+  window.clearTimeout(entranceTimeout);
+  elements.view.classList.remove("is-entering");
+  void elements.view.offsetWidth;
+  elements.view.classList.add("is-entering");
+  entranceTimeout = window.setTimeout(() => {
+    elements.view.classList.remove("is-entering");
+  }, 1200);
 }
 
 function renderStreak(streak) {
@@ -235,43 +401,117 @@ function renderStreak(streak) {
 }
 
 function renderSubjectBreakdown(sessions, range, now) {
-  const subjectTotals = SUBJECTS.map((subject) => ({
-    subject,
-    focusMs: sessions.reduce((total, session) => {
-      if (session.subject !== subject) return total;
-      return total + getSessionFocusInRange(session, range.start, range.end, now);
-    }, 0),
-  }));
-  const maximum = Math.max(1, ...subjectTotals.map((item) => item.focusMs));
+  const subjectTotals = getSubjectTotals(sessions, range, now);
+  const totalFocusMs = subjectTotals.reduce((total, item) => total + item.focusMs, 0);
+  const radius = 68;
 
   elements.subjectBreakdown.replaceChildren();
-  subjectTotals.forEach(({ subject, focusMs }) => {
+  const layout = document.createElement("div");
+  layout.className = "analytics-donut-layout";
+
+  const donut = document.createElement("div");
+  donut.className = "analytics-donut";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 180 180");
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    `Monthly focus total ${formatDuration(totalFocusMs)}. ${formatSubjectSummary(subjectTotals)}.`
+  );
+  const ringTrack = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  ringTrack.setAttribute("class", "analytics-donut-track");
+  ringTrack.setAttribute("cx", "90");
+  ringTrack.setAttribute("cy", "90");
+  ringTrack.setAttribute("r", String(radius));
+  ringTrack.setAttribute("pathLength", "100");
+  svg.appendChild(ringTrack);
+
+  let offset = 0;
+  subjectTotals.forEach(({ subject, focusMs }, index) => {
+    if (focusMs <= 0 || totalFocusMs <= 0) return;
+    const percentage = (focusMs / totalFocusMs) * 100;
+    const segment = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    segment.setAttribute("class", "analytics-donut-segment");
+    segment.setAttribute("cx", "90");
+    segment.setAttribute("cy", "90");
+    segment.setAttribute("r", String(radius));
+    segment.setAttribute("pathLength", "100");
+    segment.setAttribute("stroke-linecap", "round");
+    segment.style.setProperty("--segment-dasharray", `${percentage} ${100 - percentage}`);
+    segment.style.setProperty("--segment-offset", String(-offset));
+    segment.style.setProperty("--segment-index", String(index));
+    segment.style.setProperty("--segment-delay", `${index * 80}ms`);
+    segment.style.setProperty("--subject-color", SUBJECT_COLORS[subject].color);
+    segment.style.setProperty("--subject-rgb", SUBJECT_COLORS[subject].rgb);
+    svg.appendChild(segment);
+    offset += percentage;
+  });
+
+  const center = document.createElement("div");
+  center.className = "analytics-donut-center";
+  const centerTotal = document.createElement("strong");
+  centerTotal.textContent = formatDuration(totalFocusMs);
+  const centerLabel = document.createElement("span");
+  centerLabel.textContent = "this month";
+  center.append(centerTotal, centerLabel);
+  donut.append(svg, center);
+
+  const list = document.createElement("div");
+  list.className = "analytics-subject-list";
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-label", "Monthly focus by subject");
+  subjectTotals.forEach(({ subject, focusMs }, index) => {
     const row = document.createElement("div");
     row.className = "analytics-subject-row";
+    row.style.setProperty("--subject-color", SUBJECT_COLORS[subject].color);
+    row.style.setProperty("--subject-rgb", SUBJECT_COLORS[subject].rgb);
+    row.setAttribute("role", "listitem");
+    row.setAttribute(
+      "aria-label",
+      `${subject}: ${formatDuration(focusMs)}, ${
+        totalFocusMs > 0 ? Math.round((focusMs / totalFocusMs) * 100) : 0
+      } percent`
+    );
 
     const details = document.createElement("div");
     details.className = "analytics-subject-details";
     const name = document.createElement("strong");
+    name.className = "analytics-subject-name";
     name.textContent = subject;
     const duration = document.createElement("span");
     duration.textContent = formatDuration(focusMs);
-    details.append(name, duration);
+    const percentage = document.createElement("span");
+    percentage.className = "analytics-subject-percentage";
+    percentage.textContent = `${
+      totalFocusMs > 0 ? Math.round((focusMs / totalFocusMs) * 100) : 0
+    }%`;
+    details.append(name, duration, percentage);
 
     const track = document.createElement("div");
     track.className = "analytics-subject-track";
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-label", `${subject} share of monthly focus`);
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    const percent = totalFocusMs > 0 ? (focusMs / totalFocusMs) * 100 : 0;
+    track.setAttribute("aria-valuenow", String(Math.round(percent)));
     const bar = document.createElement("div");
     bar.className = "analytics-subject-bar";
-    bar.style.width = `${Math.round((focusMs / maximum) * 100)}%`;
+    bar.style.width = `${percent}%`;
+    bar.style.setProperty("--bar-index", String(index));
+    bar.style.setProperty("--bar-delay", `${index * 70}ms`);
     track.appendChild(bar);
 
     row.append(details, track);
-    elements.subjectBreakdown.appendChild(row);
+    list.appendChild(row);
   });
+  layout.append(donut, list);
+  elements.subjectBreakdown.appendChild(layout);
 }
 
 function renderYearlyOverview(sessions, year, now) {
   const monthlyFocus = getYearlyFocusByMonth(sessions, year, now);
-  const maximumFocus = Math.max(0, ...monthlyFocus);
+  const maximumFocus = Math.max(0, ...monthlyFocus.map((month) => month.totalMs));
   const today = new Date(now);
   updateYearSelector(today.getFullYear());
 
@@ -287,7 +527,7 @@ function renderYearlyOverview(sessions, year, now) {
 
   [...elements.yearlyMonthGrid.children].forEach((tile, month) => {
     const monthName = MONTH_FORMATTER.format(createLocalDate(year, month));
-    const focusMs = monthlyFocus[month];
+    const { totalMs: focusMs, subjectTotals } = monthlyFocus[month];
     const intensity = maximumFocus > 0 ? focusMs / maximumFocus : 0;
     const isCurrentMonth =
       year === today.getFullYear() && month === today.getMonth();
@@ -298,16 +538,23 @@ function renderYearlyOverview(sessions, year, now) {
     tile.setAttribute("aria-pressed", String(selectedMonth === month));
     tile.setAttribute(
       "aria-label",
-      `${monthName} ${year}: ${formatDuration(focusMs)} focus${isCurrentMonth ? ", current month" : ""}. Select for weekly breakdown.`
+      `${monthName} ${year}: ${formatDuration(focusMs)} focus. ${formatSubjectSummary(subjectTotals)}.${isCurrentMonth ? " Current month." : ""} Select for weekly breakdown.`
     );
     tile.title = `${monthName} ${year} · ${formatDuration(focusMs)} focus`;
     tile.querySelector(".yearly-month-name").textContent = monthName;
     tile.querySelector(".yearly-month-duration").textContent = formatDuration(focusMs);
     tile.querySelector(".yearly-month-current").hidden = !isCurrentMonth;
+    updateAnalyticsTooltip(
+      tile.querySelector(".analytics-chart-tooltip"),
+      `${monthName} ${year}`,
+      focusMs,
+      subjectTotals
+    );
     tile.style.setProperty("--month-level", `${intensity * 100}%`);
     tile.style.setProperty("--month-glow", String(0.035 + intensity * 0.14));
     tile.style.setProperty("--month-selected-glow", String(0.085 + intensity * 0.14));
     tile.style.setProperty("--month-fill-opacity", String(0.18 + intensity * 0.7));
+    tile.style.setProperty("--month-delay", `${month * 24}ms`);
   });
 
   renderYearlyWeekBreakdown(sessions, year, now);
@@ -342,7 +589,12 @@ function createYearlyMonthTile(month) {
   intensity.className = "yearly-month-intensity-fill";
   intensityTrack.appendChild(intensity);
 
-  tile.append(heading, duration, label, intensityTrack);
+  const tooltip = createAnalyticsTooltip(
+    "",
+    0,
+    SUBJECTS.map((subject) => ({ subject, focusMs: 0 }))
+  );
+  tile.append(heading, duration, label, intensityTrack, tooltip);
   return tile;
 }
 
@@ -396,7 +648,13 @@ function renderYearlyWeekBreakdown(sessions, year, now) {
 }
 
 function getYearlyFocusByMonth(sessions, year, now) {
-  const totals = Array(12).fill(0);
+  const totals = Array.from({ length: 12 }, () => ({
+    totalMs: 0,
+    subjects: SUBJECTS.reduce((subjectTotals, subject) => {
+      subjectTotals[subject] = 0;
+      return subjectTotals;
+    }, {}),
+  }));
   const yearStart = createLocalDate(year, 0).getTime();
   const yearEnd = createLocalDate(year + 1, 0).getTime();
 
@@ -409,12 +667,23 @@ function getYearlyFocusByMonth(sessions, year, now) {
         const nextMonth = createLocalDate(date.getFullYear(), date.getMonth() + 1).getTime();
         const segmentEnd = Math.min(intervalEnd, nextMonth);
         if (segmentEnd <= cursor) break;
-        totals[date.getMonth()] += segmentEnd - cursor;
+        const month = totals[date.getMonth()];
+        const focusMs = segmentEnd - cursor;
+        month.totalMs += focusMs;
+        if (Object.prototype.hasOwnProperty.call(month.subjects, session.subject)) {
+          month.subjects[session.subject] += focusMs;
+        }
         cursor = segmentEnd;
       }
     });
   });
-  return totals;
+  return totals.map((month) => ({
+    totalMs: month.totalMs,
+    subjectTotals: SUBJECTS.map((subject) => ({
+      subject,
+      focusMs: month.subjects[subject],
+    })),
+  }));
 }
 
 function createLocalDate(year, month, day = 1) {

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#08111f" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
@@ -218,6 +218,11 @@
                   <p class="eyebrow">Daily focus</p>
                   <h2>Last 7 days</h2>
                 </div>
+                <span
+                  class="analytics-target-label"
+                  id="analytics-daily-target-label"
+                  aria-label="Daily focus target"
+                >Daily target</span>
               </div>
               <div
                 class="analytics-chart"
@@ -314,7 +319,23 @@
             <h1>Your Universe</h1>
           </div>
           <div class="universe-stage">
-            <div class="stage-cosmos cosmic-visual" data-universe-visual role="img" aria-label="First Light universe"></div>
+            <div class="stage-cosmos cosmic-visual" data-universe-visual role="group" aria-label="First Light universe">
+              <div class="sky-controls" data-sky-ui>
+                <button class="sky-expand-button" type="button" data-sky-expand>Expand sky</button>
+                <button class="sky-exit-button" type="button" data-sky-exit hidden>Exit full sky</button>
+              </div>
+              <nav class="sky-quick-jumps" data-sky-quick-jumps aria-label="Jump to an unlocked celestial object" hidden></nav>
+              <section class="sky-inspector" data-sky-inspector aria-label="Celestial object inspection" aria-live="polite" hidden>
+                <button class="sky-inspector-close" type="button" data-sky-inspector-close aria-label="Close inspection">×</button>
+                <p class="eyebrow">Celestial discovery</p>
+                <h2 data-sky-inspector-title></h2>
+                <dl>
+                  <div><dt>Milestone</dt><dd data-sky-inspector-milestone></dd></div>
+                  <div><dt>Unlocked</dt><dd data-sky-inspector-date></dd></div>
+                  <div><dt>Top subject</dt><dd data-sky-inspector-subject></dd></div>
+                </dl>
+              </section>
+            </div>
             <div class="stage-details">
               <p class="eyebrow">Current stage</p>
               <h2 data-universe-stage-name>First Light</h2>
@@ -366,6 +387,7 @@
         </section>
       </main>
 
+      <div class="app-toast" id="app-toast" aria-hidden="true" hidden></div>
       <nav class="mobile-nav" aria-label="Mobile navigation">
         <button class="mobile-nav-item is-active" type="button" data-route="home">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -613,6 +635,31 @@
           </form>
         </div>
       </div>
+      <div class="modal-backdrop specimen-backdrop" id="celestial-specimen-modal" hidden>
+        <section class="modal modal-wide specimen-modal" role="dialog" aria-modal="true" aria-labelledby="celestial-specimen-title" aria-describedby="celestial-specimen-description">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow" id="celestial-specimen-type">Celestial specimen</p>
+              <h2 id="celestial-specimen-title">First Star</h2>
+            </div>
+            <button class="icon-button small" type="button" id="close-celestial-specimen" aria-label="Close specimen inspection">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <div class="specimen-modal-layout">
+            <div class="specimen-art" id="celestial-specimen-art" aria-hidden="true"></div>
+            <div class="specimen-copy">
+              <p id="celestial-specimen-description"></p>
+              <p class="eyebrow specimen-stats-label">Study footprint</p>
+              <p class="specimen-stats" id="celestial-specimen-stats"></p>
+              <p class="specimen-status" id="celestial-specimen-status"></p>
+            </div>
+          </div>
+        </section>
+      </div>
+    <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./js/sync.js"></script>
     <script type="module" src="./js/app.js"></script>
