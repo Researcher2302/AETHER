@@ -337,6 +337,21 @@
                   <div><dt>Top subject</dt><dd data-sky-inspector-subject></dd></div>
                 </dl>
               </section>
+              <div class="voyage-hud" data-voyage-hud aria-label="Live voyage distance to next milestone" hidden>
+                <span class="voyage-hud-indicator" aria-hidden="true"></span>
+                <span class="voyage-distance" data-voyage-distance aria-live="polite" aria-atomic="true"></span>
+                <button class="warp-speed-button" type="button" data-warp-speed aria-pressed="false" disabled>Warp Speed</button>
+              </div>
+              <aside class="arrival-banner" data-arrival-banner aria-labelledby="arrival-banner-title" aria-live="polite" hidden>
+                <button class="arrival-dismiss" type="button" data-arrival-dismiss aria-label="Dismiss milestone arrival">×</button>
+                <p class="eyebrow">Destination reached</p>
+                <h2 id="arrival-banner-title">Milestone Reached!</h2>
+                <p class="arrival-message" data-arrival-message></p>
+                <div class="arrival-actions">
+                  <button class="arrival-inspect-button" type="button" data-arrival-inspect>Inspect destination</button>
+                  <button class="arrival-postcard-button" type="button" data-arrival-postcard>Save postcard</button>
+                </div>
+              </aside>
             </div>
             <div class="stage-details">
               <p class="eyebrow">Current stage</p>

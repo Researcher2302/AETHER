@@ -45,6 +45,9 @@ function setActiveRoute(routeName) {
     window.history.replaceState(null, "", `#${routeName}`);
   }
 
+  window.dispatchEvent(
+    new CustomEvent("aether:route-changed", { detail: { routeName } })
+  );
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 

@@ -1,16 +1,35 @@
 "use strict";
 
 import { loadTimerData, saveTimerData } from "./storage.js";
-import { getSessionIntervals, getStreakStats } from "./focus-stats.js";
+import {
+  getSessionFocusMs,
+  getSessionIntervals,
+  getStreakStats,
+} from "./focus-stats.js";
+import { UNIVERSE_STAGES } from "./universe-catalog.js";
 
 const HOURS_IN_MS = 60 * 60 * 1000;
-const STAGES = [
-  { id: "first-light", name: "First Light", startHours: 0, targetHours: 5 },
-  { id: "star-formation", name: "Star Formation", startHours: 5, targetHours: 15 },
-  { id: "constellations", name: "Lunar Moon & Worlds", startHours: 15, targetHours: 50 },
-  { id: "nebula", name: "Dancing Nebula & Spiral Galaxy", startHours: 50, targetHours: 120 },
-  { id: "black-hole", name: "Relativistic Black Hole", startHours: 120, targetHours: 200 },
-];
+const STAGES = UNIVERSE_STAGES;
+const MILESTONE_DESTINATIONS = STAGES.flatMap((stage) => [
+  ...(stage.arrival
+    ? [{ ...stage.arrival, hours: stage.startHours }]
+    : []),
+  ...(stage.finalMilestone
+    ? [{ ...stage.finalMilestone, hours: stage.targetHours }]
+    : []),
+]);
+const TIMELINE_MILESTONES = [
+  ...STAGES.slice(1).map((stage) => ({
+    stageId: stage.id,
+    stageName: stage.name,
+    focusHours: stage.startHours,
+  })),
+  ...STAGES.filter((stage) => stage.finalMilestone).map((stage) => ({
+    stageId: `${stage.id}-full-majesty`,
+    stageName: stage.finalMilestone.name,
+    focusHours: stage.targetHours,
+  })),
+].sort((first, second) => first.focusHours - second.focusHours);
 
 const SUBJECT_COLORS = {
   Physics: { hex: "#38bdf8", rgb: "56, 189, 248" },
@@ -23,18 +42,12 @@ const STAR_DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   year: "numeric",
 });
-const COLLECTIBLES = [
-  { name: "First Star", type: "Star", kind: "star", unlockStageId: "star-formation", description: "A first point of stellar ignition, born from the quiet gravity of your focused hours." },
-  { name: "Binary Stars", type: "Star system", kind: "binary", unlockStageId: "constellations", description: "Two companion stars orbit in a shared rhythm, bound together by the focus that brought them into view." },
-  { name: "Star Cluster", type: "Open cluster", kind: "constellation", unlockStageId: "constellations", description: "A dense stellar association of crisp white and sapphire-blue points suspended in a faint veil of cosmic mist." },
-  { name: "Nebula Bloom", type: "Emission nebula", kind: "nebula", unlockStageId: "nebula", description: "A cloud of ionized dust where new stars take shape, colored by the subjects you return to." },
-  { name: "Planetary Nebula", type: "Planetary nebula", kind: "planetary-nebula", unlockStageId: "nebula", description: "A luminous shell of gas surrounding the remnant of a star at the end of its life." },
-  { name: "Lunar Companion", type: "Moon", kind: "moon", unlockStageId: "constellations", description: "A quiet moon, carved by shadow and silver light, keeping watch over your growing system." },
-  { name: "First Planet", type: "Planet", kind: "planet", unlockStageId: "constellations", description: "A world with its own atmosphere and seasons, circling the star at the heart of your system." },
-  { name: "Ringed World", type: "Planet", kind: "ringed-planet", unlockStageId: "nebula", description: "A distant giant wrapped in rings of ice and dust: a small universe inside the larger one." },
-  { name: "Spiral Galaxy", type: "Galaxy", kind: "galaxy", unlockStageId: "nebula", description: "A spiral island of stars, assembled from every subject and every session in your universe." },
-  { name: "Relativistic Black Hole", type: "Black hole", kind: "black-hole", unlockStageId: "black-hole", description: "A dark horizon wrapped in a radiant accretion disk, revealed at the edge of your universe." },
-];
+const COLLECTIBLES = STAGES.flatMap((stage) =>
+  stage.collectibles.map((item) => ({
+    ...item,
+    unlockStageId: stage.id,
+  }))
+);
 function getStageHeroKind(stageId) {
   if (stageId === "black-hole") return "black-hole";
   if (stageId === "nebula") return "nebula";
@@ -65,6 +78,14 @@ const skyElements = {
   inspectorDate: document.querySelector("[data-sky-inspector-date]"),
   inspectorSubject: document.querySelector("[data-sky-inspector-subject]"),
   inspectorClose: document.querySelector("[data-sky-inspector-close]"),
+  voyageHud: document.querySelector("[data-voyage-hud]"),
+  voyageDistance: document.querySelector("[data-voyage-distance]"),
+  warpSpeed: document.querySelector("[data-warp-speed]"),
+  arrivalBanner: document.querySelector("[data-arrival-banner]"),
+  arrivalMessage: document.querySelector("[data-arrival-message]"),
+  arrivalInspect: document.querySelector("[data-arrival-inspect]"),
+  arrivalPostcard: document.querySelector("[data-arrival-postcard]"),
+  arrivalDismiss: document.querySelector("[data-arrival-dismiss]"),
 };
 const specimenElements = {
   backdrop: document.getElementById("celestial-specimen-modal"),
@@ -94,6 +115,11 @@ let selectedCelestialKind = null;
 let lastHeroStageId = null;
 let liveProgress = null;
 let universeViewObserver = null;
+let voyageTickId = null;
+let lastObservedFocusMs = null;
+let lastArrival = null;
+let warpSpeedEnabled = false;
+const announcedArrivals = new Set();
 
 export function getUniverseProgress(totalFocusMs) {
   const safeTotalMs =
@@ -178,8 +204,10 @@ export function initUniverse() {
   universeViewObserver = new MutationObserver(() => {
     scheduleStarfieldAnimation();
     if (document.querySelector("#universe-view")?.hidden) {
+      syncVoyageTicker(latestUniverseData?.activeSession);
       stopSceneLoopsWhenIdle();
     } else {
+      renderUniverse();
       sceneRenderers.forEach((renderer) => {
         if (isSceneVisible(renderer)) drawScene(renderer);
       });
@@ -190,6 +218,7 @@ export function initUniverse() {
     attributes: true,
     attributeFilter: ["hidden"],
   });
+  window.addEventListener("aether:route-changed", handleRouteChange);
   window.addEventListener("aether:timer-data-changed", renderUniverse);
   window.addEventListener("aether:session-completed", handleSessionCompleted);
   window.addEventListener("storage", (event) => {
@@ -197,7 +226,7 @@ export function initUniverse() {
   });
   document.addEventListener("visibilitychange", handleVisibilityChange);
   window.addEventListener("deviceorientation", handleDeviceOrientation, { passive: true });
-  postcardElements.button.addEventListener("click", savePostcard);
+  postcardElements.button.addEventListener("click", () => savePostcard());
   collectionElements.grid.addEventListener("click", handleCollectionClick);
   skyElements.returnLive.addEventListener("click", returnToLiveProgress);
   skyElements.stageExplorer.addEventListener("click", handleStagePreview);
@@ -205,6 +234,12 @@ export function initUniverse() {
   skyElements.exit.addEventListener("click", () => setExpandedSky(false));
   skyElements.inspectorClose.addEventListener("click", closeSkyInspector);
   skyElements.quickJumps.addEventListener("click", handleSkyJump);
+  skyElements.warpSpeed.addEventListener("click", toggleWarpSpeed);
+  skyElements.arrivalInspect.addEventListener("click", inspectLastArrival);
+  skyElements.arrivalPostcard.addEventListener("click", () =>
+    savePostcard(lastArrival, skyElements.arrivalPostcard)
+  );
+  skyElements.arrivalDismiss.addEventListener("click", dismissArrival);
   specimenElements.close.addEventListener("click", closeSpecimen);
   specimenElements.backdrop.addEventListener("click", (event) => {
     if (event.target === specimenElements.backdrop) closeSpecimen();
@@ -216,14 +251,15 @@ export function initUniverse() {
   renderUniverse();
 }
 
-function renderUniverse() {
+function renderUniverse({ refreshCollections = true } = {}) {
   try {
     let data = loadTimerData();
-    const timeline = mergeTimeline(
-      data.universeTimeline,
-      createTimelineMilestones(data.completedSessions)
-    );
-    if (timeline.length > data.universeTimeline.length) {
+    const now = Date.now();
+    const sessionsInVoyage = data.activeSession
+      ? [...data.completedSessions, data.activeSession]
+      : data.completedSessions;
+    const timeline = createTimelineMilestones(sessionsInVoyage);
+    if (JSON.stringify(timeline) !== JSON.stringify(data.universeTimeline)) {
       const nextData = { ...data, universeTimeline: timeline };
       try {
         saveTimerData(nextData);
@@ -233,11 +269,16 @@ function renderUniverse() {
         reportTimelineError(error);
       }
     }
-    latestUniverseData = data;
+    latestUniverseData = { ...data, universeTimeline: timeline };
 
-    const progress = getUniverseProgress(getLifetimeFocusMs(data.completedSessions));
+    const previousStageId = liveProgress?.stage.id;
+    const progress = getUniverseProgress(getUniverseFocusMs(data, now));
+    const arrived = observeMilestoneArrivals(progress.totalFocusMs, now);
+    const refreshMilestoneViews =
+      refreshCollections || arrived || (previousStageId && previousStageId !== progress.stage.id);
     liveProgress = progress;
     const lifetimeText = formatLifetime(progress.totalFocusMs);
+    const destination = getUpcomingDestination(progress);
     const caption = progress.nextStage
       ? `${formatHours(progress.totalFocusHours - progress.stage.startHours)}h of ${progress.stage.targetHours - progress.stage.startHours}h to ${progress.nextStage.name}`
       : progress.stageProgress < 1
@@ -262,13 +303,32 @@ function renderUniverse() {
       element.setAttribute("aria-valuenow", String(progress.stageProgress * 100));
       element.setAttribute(
         "aria-label",
-        progress.nextStage
-          ? `Progress to ${progress.nextStage.name}`
+        destination
+          ? `Progress to ${destination.name}`
           : "All universe milestones reached"
       );
     });
+    renderVoyageHud(data, progress, destination);
     if (lastHeroStageId !== progress.stage.id) {
       lastHeroStageId = progress.stage.id;
+      selectedCelestialKind = getStageHeroKind(progress.stage.id);
+    }
+    const unlockedStageIds = new Set([
+      STAGES[0].id,
+      ...timeline.map((entry) => entry.stageId),
+    ]);
+    const stageRenderer = sceneRenderers.find(
+      (renderer) => renderer.scene === skyElements.stage
+    );
+    if (
+      stageRenderer?.previewStageId &&
+      !unlockedStageIds.has(stageRenderer.previewStageId)
+    ) {
+      stageRenderer.previewStageId = null;
+      stageRenderer.focusedSpecimenKind = null;
+      stageRenderer.previewTransition = null;
+      skyElements.returnLive.hidden = true;
+      skyElements.inspector.hidden = true;
       selectedCelestialKind = getStageHeroKind(progress.stage.id);
     }
 
@@ -282,6 +342,16 @@ function renderUniverse() {
           : progress.stage;
         const visualStageProgress = previewStageId ? 1 : progress.stageProgress;
         applyStageEvolution(scene, visualStage, visualStageProgress, progress.totalFocusHours);
+        renderer.destination = destination;
+        renderer.destinationStartHours = progress.stage.startHours;
+        renderer.destinationTargetHours = progress.stage.targetHours;
+        renderer.liveFocusAnchorMs = progress.totalFocusMs;
+        renderer.liveFocusAnchorPerf = performance.now();
+        renderer.activeSessionStatus = data.activeSession?.status || "idle";
+        renderer.warpIntensity =
+          renderer.activeSessionStatus === "running"
+            ? warpSpeedEnabled ? 2.2 : 1
+            : 0.12;
         const hoveredId = renderer.sessionStars[renderer.hoveredStarIndex]?.id;
         const pinnedId = renderer.sessionStars[renderer.pinnedStarIndex]?.id;
         const sessionSignature = JSON.stringify(
@@ -319,14 +389,14 @@ function renderUniverse() {
         }
         updateRendererCollection(
           renderer,
-          data.universeTimeline,
+          timeline,
           selectedCelestialKind
         );
         drawScene(renderer);
         scheduleStarfieldAnimation();
       }
       const unlockedCount = COLLECTIBLES.filter((item) =>
-        data.universeTimeline.some((entry) => entry.stageId === item.unlockStageId)
+        timeline.some((entry) => entry.stageId === item.unlockStageId)
       ).length;
       scene.setAttribute(
         "aria-label",
@@ -334,10 +404,13 @@ function renderUniverse() {
           `${unlockedCount} celestial specimens unlocked. Tap a session star for details, or use the collection to preview a discovery.`
       );
     });
-    renderTimeline(data.universeTimeline);
-    renderCollection(data.universeTimeline, selectedCelestialKind);
-    renderStageExplorer(data.universeTimeline, skyElements.stage.dataset.previewStage || "");
-    renderSkyQuickJumps(data.universeTimeline, selectedCelestialKind);
+    if (refreshMilestoneViews) {
+      renderTimeline(timeline);
+      renderCollection(timeline, selectedCelestialKind);
+      renderStageExplorer(timeline, skyElements.stage.dataset.previewStage || "");
+      renderSkyQuickJumps(timeline, selectedCelestialKind);
+    }
+    syncVoyageTicker(data.activeSession);
   } catch (error) {
     console.error(error);
     document.querySelectorAll("[data-universe-stage-name]").forEach((element) => {
@@ -352,14 +425,201 @@ function renderUniverse() {
   }
 }
 
+function getUniverseFocusMs(data, now) {
+  const completedFocusMs = getLifetimeFocusMs(data.completedSessions);
+  const activeSession = data.activeSession;
+  if (!activeSession) return completedFocusMs;
+  return completedFocusMs + getSessionFocusMs(activeSession, now);
+}
+
+function getUpcomingDestination(progress) {
+  if (progress.totalFocusHours >= 200) return null;
+  return (
+    progress.nextStage?.arrival
+      ? {
+          ...progress.nextStage.arrival,
+          hours: progress.nextStage.startHours,
+        }
+      : MILESTONE_DESTINATIONS.find(
+          (milestone) => milestone.hours === progress.stage.targetHours
+        )
+  ) || null;
+}
+
+function observeMilestoneArrivals(totalFocusMs, now) {
+  if (lastObservedFocusMs === null) {
+    MILESTONE_DESTINATIONS.forEach((milestone) => {
+      if (totalFocusMs >= milestone.hours * HOURS_IN_MS) {
+        announcedArrivals.add(milestone.hours);
+      }
+    });
+    lastObservedFocusMs = totalFocusMs;
+    return false;
+  }
+
+  if (totalFocusMs < lastObservedFocusMs) {
+    MILESTONE_DESTINATIONS.forEach((milestone) => {
+      if (totalFocusMs < milestone.hours * HOURS_IN_MS) {
+        announcedArrivals.delete(milestone.hours);
+      }
+    });
+    if (
+      lastArrival &&
+      totalFocusMs < lastArrival.hours * HOURS_IN_MS
+    ) {
+      lastArrival = null;
+      skyElements.arrivalBanner.hidden = true;
+    }
+  }
+
+  const crossed = MILESTONE_DESTINATIONS.filter((milestone) => {
+    const threshold = milestone.hours * HOURS_IN_MS;
+    return lastObservedFocusMs < threshold && totalFocusMs >= threshold;
+  });
+  lastObservedFocusMs = totalFocusMs;
+  const unseen = crossed.filter((milestone) => !announcedArrivals.has(milestone.hours));
+  if (unseen.length === 0) return false;
+  crossed.forEach((milestone) => announcedArrivals.add(milestone.hours));
+  showArrivalEvent(unseen[unseen.length - 1], now);
+  return true;
+}
+
+function renderVoyageHud(data, progress, destination) {
+  skyElements.voyageHud.hidden = !destination;
+  if (!destination) return;
+  const status = data.activeSession?.status || "idle";
+  const remainingMs = Math.max(0, destination.hours * HOURS_IN_MS - progress.totalFocusMs);
+  const prefix = status === "paused" ? "Paused · " : "";
+  const distanceText =
+    `${prefix}${formatArrivalDistance(remainingMs)} away from ${destination.name}`;
+  if (skyElements.voyageDistance.textContent !== distanceText) {
+    skyElements.voyageDistance.textContent = distanceText;
+  }
+  skyElements.warpSpeed.disabled = status !== "running";
+  skyElements.warpSpeed.setAttribute("aria-pressed", String(warpSpeedEnabled));
+  skyElements.warpSpeed.textContent = warpSpeedEnabled ? "Warp Engaged" : "Warp Speed";
+  skyElements.voyageHud.classList.toggle("is-running", status === "running");
+  skyElements.voyageHud.classList.toggle("is-warping", status === "running" && warpSpeedEnabled);
+}
+
+function formatArrivalDistance(remainingMs) {
+  if (remainingMs <= 0) return "Arriving";
+  const minutes = Math.ceil(remainingMs / 60000);
+  const hours = Math.floor(minutes / 60);
+  const leftoverMinutes = minutes % 60;
+  return hours > 0
+    ? `${hours}h${leftoverMinutes ? ` ${leftoverMinutes}m` : ""}`
+    : `${minutes}m`;
+}
+
+function syncVoyageTicker(activeSession) {
+  if (activeSession?.status === "running" && isUniverseViewVisible()) {
+    if (voyageTickId === null) {
+      voyageTickId = window.setInterval(
+        () => renderUniverse({ refreshCollections: false }),
+        1000
+      );
+    }
+  } else if (voyageTickId !== null) {
+    window.clearInterval(voyageTickId);
+    voyageTickId = null;
+  }
+}
+
+function isUniverseViewVisible() {
+  return (
+    document.visibilityState !== "hidden" &&
+    !document.querySelector("#universe-view")?.hidden
+  );
+}
+
+function handleRouteChange(event) {
+  if (event.detail?.routeName === "universe") {
+    renderUniverse();
+    scheduleStarfieldAnimation();
+    return;
+  }
+  syncVoyageTicker(latestUniverseData?.activeSession);
+  stopSceneLoopsWhenIdle();
+}
+
+function showArrivalEvent(milestone, now) {
+  lastArrival = { ...milestone, arrivedAt: now };
+  skyElements.arrivalMessage.textContent =
+    `${milestone.name} is yours. Your focused hours carried you all the way here.`;
+  skyElements.arrivalInspect.textContent = `Inspect ${milestone.name}`;
+  skyElements.arrivalBanner.hidden = false;
+  sceneRenderers.forEach((renderer) => {
+    renderer.arrivalEffect = {
+      milestone,
+      startedAt: performance.now(),
+      particles: createArrivalParticles(),
+    };
+    drawScene(renderer);
+  });
+  scheduleStarfieldAnimation();
+}
+
+function createArrivalParticles() {
+  return Array.from({ length: 64 }, (_, index) => {
+    const angle = (index / 64) * Math.PI * 2 + Math.random() * 0.14;
+    const speed = 0.18 + Math.random() * 0.42;
+    return {
+      angle,
+      speed,
+      size: 0.7 + Math.random() * 1.4,
+      color: ["#e6faff", "#65deff", "#b7f3ff", "#ffd27f"][index % 4],
+    };
+  });
+}
+
+function inspectLastArrival() {
+  if (!lastArrival) return;
+  const item = COLLECTIBLES.find((specimen) => specimen.kind === lastArrival.kind);
+  dismissArrival();
+  if (item) focusCelestialInStage(item);
+}
+
+function dismissArrival() {
+  skyElements.arrivalBanner.hidden = true;
+}
+
+function toggleWarpSpeed() {
+  if (!latestUniverseData?.activeSession || latestUniverseData.activeSession.status !== "running") {
+    return;
+  }
+  warpSpeedEnabled = !warpSpeedEnabled;
+  renderVoyageHud(latestUniverseData, liveProgress, getUpcomingDestination(liveProgress));
+  sceneRenderers.forEach((renderer) => {
+    renderer.warpIntensity = warpSpeedEnabled ? 2.2 : 1;
+    drawScene(renderer);
+  });
+  scheduleStarfieldAnimation();
+}
+
 function createTimelineMilestones(sessions) {
   const now = Date.now();
   const intervals = sessions
-    .flatMap((session) =>
-      Number.isFinite(session.durationMs) && session.durationMs > 0
-        ? getSessionIntervals(session, now)
-        : []
-    )
+    .flatMap((session) => {
+      const isActive = ["running", "paused", "review"].includes(session.status);
+      const isCompleted =
+        !isActive &&
+        Number.isFinite(session.durationMs) &&
+        session.durationMs > 0;
+      if (!isCompleted && !isActive) return [];
+      const sessionIntervals = getSessionIntervals(session, now);
+      const intervalDuration = sessionIntervals.reduce(
+        (total, interval) => total + interval.end - interval.start,
+        0
+      );
+      if (intervalDuration <= 0) return [];
+      const focusDuration = isCompleted ? session.durationMs : intervalDuration;
+      const durationRatio = focusDuration / intervalDuration;
+      return sessionIntervals.map((interval) => ({
+        ...interval,
+        focusDurationMs: (interval.end - interval.start) * durationRatio,
+      }));
+    })
     .filter(
       (interval) =>
         interval.end > interval.start &&
@@ -378,38 +638,30 @@ function createTimelineMilestones(sessions) {
     },
   ];
   let accumulatedFocusMs = 0;
-  let nextStageIndex = 1;
+  let nextMilestoneIndex = 0;
 
   intervals.forEach((interval) => {
-    const intervalDuration = interval.end - interval.start;
-    while (nextStageIndex < STAGES.length) {
-      const stage = STAGES[nextStageIndex];
-      const thresholdMs = stage.startHours * HOURS_IN_MS;
+    const intervalDuration = interval.focusDurationMs;
+    while (nextMilestoneIndex < TIMELINE_MILESTONES.length) {
+      const milestone = TIMELINE_MILESTONES[nextMilestoneIndex];
+      const thresholdMs = milestone.focusHours * HOURS_IN_MS;
       if (accumulatedFocusMs + intervalDuration < thresholdMs) break;
 
+      const focusWithinInterval = thresholdMs - accumulatedFocusMs;
       milestones.push({
-        stageId: stage.id,
-        stageName: stage.name,
-        reachedAt: interval.start + thresholdMs - accumulatedFocusMs,
-        focusHours: stage.startHours,
+        stageId: milestone.stageId,
+        stageName: milestone.stageName,
+        reachedAt:
+          interval.start +
+          (focusWithinInterval / intervalDuration) * (interval.end - interval.start),
+        focusHours: milestone.focusHours,
       });
-      nextStageIndex += 1;
+      nextMilestoneIndex += 1;
     }
     accumulatedFocusMs += intervalDuration;
   });
 
   return milestones;
-}
-
-function mergeTimeline(existingTimeline, generatedMilestones) {
-  const stageIds = new Set(existingTimeline.map((entry) => entry.stageId));
-  const merged = [...existingTimeline];
-  generatedMilestones.forEach((milestone) => {
-    if (stageIds.has(milestone.stageId)) return;
-    merged.push(milestone);
-    stageIds.add(milestone.stageId);
-  });
-  return merged.sort((first, second) => first.reachedAt - second.reachedAt);
 }
 
 function renderTimeline(entries) {
@@ -786,7 +1038,7 @@ function formatTimelineDate(timestamp) {
 function reportTimelineError(error) {
   console.error(error);
   timelineElements.feedback.textContent =
-    `${error.message} New timeline milestones could not be saved; existing history was preserved.`;
+    `${error.message} The saved timeline could not be updated; current progression is still calculated from your sessions.`;
   timelineElements.feedback.hidden = false;
 }
 
@@ -817,6 +1069,14 @@ function createScene(scene) {
     pinnedStarIndex: -1,
     isVisible: typeof IntersectionObserver === "undefined",
     sessionSignature: "",
+    destination: null,
+    destinationStartHours: 0,
+    destinationTargetHours: STAGES[0].targetHours,
+    activeSessionStatus: "idle",
+    warpIntensity: 0.12,
+    arrivalEffect: null,
+    liveFocusAnchorMs: 0,
+    liveFocusAnchorPerf: performance.now(),
     parallaxX: 0,
     parallaxY: 0,
     targetParallaxX: 0,
@@ -896,9 +1156,18 @@ function formationProgress(renderer, stageId) {
   }
   const stage = STAGES[index];
   if (!stage) return 0;
+  const totalFocusHours =
+    getRendererFocusMs(renderer, performance.now()) / HOURS_IN_MS;
   return Math.min(1, Math.max(0,
-    (renderer.totalFocusHours - stage.startHours) / (stage.targetHours - stage.startHours)
+    (totalFocusHours - stage.startHours) / (stage.targetHours - stage.startHours)
   ));
+}
+
+function getRendererFocusMs(renderer, timestamp) {
+  const elapsedMs = renderer.activeSessionStatus === "running"
+    ? Math.max(0, timestamp - renderer.liveFocusAnchorPerf)
+    : 0;
+  return renderer.liveFocusAnchorMs + elapsedMs;
 }
 
 function getPreviewTransitionProgress(renderer) {
@@ -931,8 +1200,20 @@ function drawScene(renderer, timestamp = performance.now()) {
   const shift = Math.min(bounds.width, bounds.height) * 0.018;
   const offsetX = renderer.parallaxX * shift;
   const offsetY = renderer.parallaxY * shift;
-  drawDust(context, bounds.width, bounds.height, renderer.richness, offsetX, offsetY);
+  drawDust(
+    context,
+    bounds.width,
+    bounds.height,
+    renderer.richness,
+    offsetX,
+    offsetY,
+    DUST_STARS.length,
+    timestamp,
+    renderer.warpIntensity
+  );
   drawFormation(context, renderer, bounds.width, bounds.height, timestamp);
+  drawVoyageDestination(context, renderer, bounds.width, bounds.height, timestamp);
+  drawArrivalEffects(context, renderer, bounds.width, bounds.height, timestamp);
   drawSessionConstellation(
     context, bounds.width, bounds.height, renderer.sessionStars, renderer.richness,
     timestamp, offsetX, offsetY, getActiveStarIndex(renderer)
@@ -969,9 +1250,102 @@ function drawFormation(context, renderer, width, height, timestamp) {
     drawNebulaMist(context, centerX, centerY, size, galaxyProgress, timestamp, "galactic");
     drawGalaxy(context, centerX, centerY, size, galaxyProgress, timestamp, GALAXY_STARS.length);
   }
-  if (blackHoleProgress > 0) {
+  if (
+    blackHoleProgress > 0 &&
+    (renderer.previewStageId || renderer.destination?.kind !== "black-hole")
+  ) {
     drawBlackHole(context, centerX, centerY, size, blackHoleProgress, timestamp);
   }
+}
+
+function drawVoyageDestination(context, renderer, width, height, timestamp) {
+  if (!renderer.destination || renderer.previewStageId || renderer.arrivalEffect) return;
+  const size = Math.min(width, height);
+  const totalFocusHours = getRendererFocusMs(renderer, timestamp) / HOURS_IN_MS;
+  const progress = Math.min(1, Math.max(
+    0,
+    (totalFocusHours - renderer.destinationStartHours) /
+      (renderer.destinationTargetHours - renderer.destinationStartHours)
+  ));
+  const approach = progress * progress * (3 - 2 * progress);
+  const objectSize = size * (0.014 + approach * 0.38);
+  context.save();
+  context.globalAlpha = 0.16 + approach * 0.84;
+  context.globalCompositeOperation = "screen";
+  drawMilestoneObject(
+    context,
+    renderer.destination,
+    width / 2,
+    height / 2,
+    objectSize,
+    progress,
+    timestamp
+  );
+  context.restore();
+}
+
+function drawMilestoneObject(context, milestone, x, y, size, progress, timestamp) {
+  if (milestone.kind === "star") {
+    drawSmallStar(context, x, y, "#fff4d6", Math.max(1, size * 0.095));
+  } else if (milestone.kind === "moon") {
+    drawLunarMoon(context, x, y, Math.max(12, size), 0.2 + progress * 0.8, timestamp);
+  } else if (milestone.kind === "galaxy") {
+    drawGalaxy(context, x, y, Math.max(10, size), Math.max(0.08, progress), timestamp, GALAXY_STARS.length);
+  } else if (milestone.kind === "black-hole") {
+    drawBlackHole(context, x, y, Math.max(12, size), Math.max(0.12, progress), timestamp);
+  } else if (milestone.kind === "nebula") {
+    drawNebulaMist(context, x, y, Math.max(12, size), Math.max(0.12, progress), timestamp, "galactic");
+  }
+}
+
+function drawArrivalEffects(context, renderer, width, height, timestamp) {
+  const effect = renderer.arrivalEffect;
+  if (!effect) return;
+  const linear = (timestamp - effect.startedAt) / 2800;
+  if (linear >= 1) {
+    renderer.arrivalEffect = null;
+    return;
+  }
+  if (linear < 0) return;
+  const size = Math.min(width, height);
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const eased = 1 - (1 - linear) ** 3;
+  context.save();
+  context.globalAlpha = Math.min(1, linear * 7) * (1 - linear * 0.45);
+  drawMilestoneObject(
+    context,
+    effect.milestone,
+    centerX,
+    centerY,
+    size * (0.34 + linear * 0.08),
+    1,
+    timestamp
+  );
+  context.restore();
+
+  context.save();
+  context.globalCompositeOperation = "screen";
+  context.globalAlpha = (1 - linear) * 0.52;
+  context.strokeStyle = "rgba(101,222,255,0.82)";
+  context.lineWidth = Math.max(0.8, size * 0.0018);
+  context.beginPath();
+  context.arc(centerX, centerY, size * (0.06 + eased * 0.64), 0, Math.PI * 2);
+  context.stroke();
+  context.strokeStyle = "rgba(255,205,124,0.76)";
+  context.lineWidth = Math.max(0.6, size * 0.0013);
+  context.beginPath();
+  context.arc(centerX, centerY, size * (0.035 + eased * 0.48), 0, Math.PI * 2);
+  context.stroke();
+  effect.particles.forEach((particle) => {
+    const distance = particle.speed * eased * size * 0.72;
+    const x = centerX + Math.cos(particle.angle) * distance;
+    const y = centerY + Math.sin(particle.angle) * distance;
+    context.globalAlpha = (1 - linear) * (0.35 + particle.speed * 0.55);
+    context.fillStyle = particle.color;
+    context.fillRect(x, y, particle.size, particle.size);
+  });
+  context.restore();
 }
 
 function drawPrimordialSpark(context, x, y, size, progress, timestamp) {
@@ -1252,15 +1626,32 @@ function drawShootingStar(context, renderer, width, height, timestamp) {
   context.restore();
 }
 
-function drawDust(context, width, height, richness, offsetX, offsetY, limit = DUST_STARS.length) {
+function drawDust(
+  context,
+  width,
+  height,
+  richness,
+  offsetX,
+  offsetY,
+  limit = DUST_STARS.length,
+  timestamp = performance.now(),
+  warpIntensity = 0.12
+) {
   if (richness <= 0) return;
   const alphaScale = richness;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const drift = (timestamp / 18000 * warpIntensity) % 1;
   for (let index = 0; index < Math.min(limit, DUST_STARS.length); index += 1) {
     const star = DUST_STARS[index];
-    const twinkle = 0.86 + Math.sin(performance.now() * 0.001 + star.phase) * 0.14;
+    const twinkle = 0.86 + Math.sin(timestamp * 0.001 + star.phase) * 0.14;
+    const radialProgress = (drift + star.phase / (Math.PI * 2)) % 1;
+    const radialScale = 1 + radialProgress * (warpIntensity > 0.5 ? 0.18 : 0.025);
+    const x = centerX + (star.x * width - centerX) * radialScale + offsetX;
+    const y = centerY + (star.y * height - centerY) * radialScale + offsetY;
     context.globalAlpha = star.alpha * alphaScale * twinkle;
     context.fillStyle = star.tint;
-    context.fillRect(star.x * width + offsetX, star.y * height + offsetY, star.size, star.size);
+    context.fillRect(x, y, star.size * (1 + radialProgress * warpIntensity * 0.12), star.size);
   }
   context.globalAlpha = 1;
 }
@@ -1384,7 +1775,11 @@ function handleScenePointerLeave(renderer, event) {
 }
 
 function handleScenePointerDown(renderer, event) {
-  if (event.target.closest("[data-sky-ui], [data-sky-inspector], [data-sky-quick-jumps], [data-stage-explorer]")) return;
+  if (
+    event.target.closest(
+      "[data-sky-ui], [data-sky-inspector], [data-sky-quick-jumps], [data-stage-explorer], [data-voyage-hud], [data-arrival-banner]"
+    )
+  ) return;
   renderer.drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false };
 }
 
@@ -1536,6 +1931,7 @@ function animateStarfields(timestamp) {
 }
 
 function handleVisibilityChange() {
+  syncVoyageTicker(latestUniverseData?.activeSession);
   scheduleStarfieldAnimation();
   if (document.visibilityState === "hidden") {
     if (animationFrameId !== null) {
@@ -1545,6 +1941,7 @@ function handleVisibilityChange() {
     lastAnimationFrameAt = 0;
     return;
   }
+  renderUniverse();
   scheduleStarfieldAnimation();
 }
 
@@ -1645,24 +2042,32 @@ function createGalaxyStars() {
   });
 }
 
-function savePostcard() {
-  postcardElements.button.disabled = true;
+function savePostcard(arrival = null, triggerButton = postcardElements.button) {
+  const busyButtons = [...new Set([postcardElements.button, triggerButton])];
+  busyButtons.forEach((button) => { button.disabled = true; });
   postcardElements.feedback.textContent = "Preparing your postcard…";
   postcardElements.feedback.hidden = false;
 
   try {
     const data = loadTimerData();
-    const progress = getUniverseProgress(getLifetimeFocusMs(data.completedSessions));
+    const now = Date.now();
+    const progress = getUniverseProgress(getUniverseFocusMs(data, now));
     const streakSessions = data.activeSession
       ? [...data.completedSessions, data.activeSession]
       : data.completedSessions;
-    const currentStreak = getStreakStats(streakSessions, Date.now()).currentDays;
+    const currentStreak = getStreakStats(streakSessions, now).currentDays;
     const canvas = document.createElement("canvas");
     canvas.width = 1080;
     canvas.height = 1350;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("The postcard canvas could not be created.");
-    drawPostcard(context, progress, currentStreak, createSessionStars(data.completedSessions));
+    drawPostcard(
+      context,
+      progress,
+      currentStreak,
+      createSessionStars(data.completedSessions),
+      arrival
+    );
 
     canvas.toBlob((blob) => {
       try {
@@ -1682,22 +2087,22 @@ function savePostcard() {
       } catch (error) {
         reportPostcardError(error);
       } finally {
-        postcardElements.button.disabled = false;
+        busyButtons.forEach((button) => { button.disabled = false; });
       }
     }, "image/png");
   } catch (error) {
-    reportPostcardError(error);
+    reportPostcardError(error, busyButtons);
   }
 }
 
-function reportPostcardError(error) {
+function reportPostcardError(error, busyButtons = [postcardElements.button]) {
   console.error(error);
-  postcardElements.button.disabled = false;
+  busyButtons.forEach((button) => { button.disabled = false; });
   postcardElements.feedback.textContent = `The postcard could not be saved: ${error.message}`;
   postcardElements.feedback.hidden = false;
 }
 
-function drawPostcard(context, progress, currentStreak, stars) {
+function drawPostcard(context, progress, currentStreak, stars, arrival = null) {
   const width = 1080;
   const height = 1350;
   const background = context.createLinearGradient(0, 0, width, height);
@@ -1754,6 +2159,15 @@ function drawPostcard(context, progress, currentStreak, stars) {
   context.fillStyle = "#eaf3ff";
   context.font = "600 35px system-ui, sans-serif";
   context.fillText(`${currentStreak} ${currentStreak === 1 ? "day" : "days"}`, 118, 663);
+  if (arrival) {
+    context.fillStyle = "#c7b58e";
+    context.font = "600 12px system-ui, sans-serif";
+    context.fillText("MILESTONE ARRIVED", 500, 619);
+    context.fillStyle = "#f0e8d8";
+    context.font = "600 22px system-ui, sans-serif";
+    context.fillText(arrival.name, 500, 653, 285);
+    drawMilestoneObject(context, arrival, 900, 633, 120, 1, performance.now());
+  }
 
   context.fillStyle = "#91a1bd";
   context.font = "600 14px system-ui, sans-serif";

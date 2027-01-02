@@ -3362,6 +3362,178 @@ body.universe-sky-expanded {
   object-fit: contain;
 }
 
+.voyage-hud {
+  position: absolute;
+  z-index: 6;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 auto;
+  border: 1px solid rgba(164, 199, 241, 0.2);
+  border-radius: 999px;
+  padding: 6px 8px 6px 15px;
+  color: #e8f2ff;
+  background: rgba(5, 12, 25, 0.78);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.36), inset 0 1px rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+
+.voyage-hud[hidden],
+.arrival-banner[hidden] {
+  display: none;
+}
+
+.voyage-hud-indicator {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #9dcfff;
+  box-shadow: 0 0 12px rgba(137, 195, 255, 0.72);
+}
+
+.voyage-hud.is-running .voyage-hud-indicator {
+  animation: voyage-pulse 1.8s ease-in-out infinite;
+}
+
+.voyage-hud.is-warping .voyage-hud-indicator {
+  background: #ffe1a1;
+  box-shadow: 0 0 16px rgba(255, 190, 96, 0.9);
+}
+
+.voyage-distance {
+  overflow: hidden;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warp-speed-button,
+.arrival-inspect-button,
+.arrival-postcard-button {
+  min-height: 32px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(157, 198, 245, 0.25);
+  border-radius: 999px;
+  padding: 0 12px;
+  color: #e5f1ff;
+  background: rgba(52, 91, 139, 0.24);
+  font-size: 10px;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.warp-speed-button:hover:not(:disabled),
+.arrival-inspect-button:hover,
+.arrival-postcard-button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(184, 219, 255, 0.6);
+  background: rgba(80, 132, 190, 0.34);
+}
+
+.warp-speed-button[aria-pressed="true"] {
+  border-color: rgba(255, 210, 132, 0.62);
+  color: #ffedc8;
+  background: rgba(124, 80, 33, 0.38);
+  box-shadow: 0 0 20px rgba(255, 175, 73, 0.12);
+}
+
+.warp-speed-button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.arrival-banner {
+  position: absolute;
+  z-index: 8;
+  top: 50%;
+  left: 50%;
+  width: min(390px, calc(100% - 32px));
+  border: 1px solid rgba(202, 221, 248, 0.24);
+  border-radius: 22px;
+  padding: 27px 26px 22px;
+  color: #edf5ff;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(115, 159, 228, 0.17), transparent 66%),
+    rgba(7, 14, 27, 0.88);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.56), 0 0 44px rgba(114, 165, 239, 0.12);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  transform: translate(-50%, -50%);
+  animation: arrival-banner-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.arrival-banner .eyebrow {
+  margin: 0 28px 8px 0;
+  color: #c7b58e;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.arrival-banner h2 {
+  margin: 0;
+  font-size: clamp(23px, 3vw, 31px);
+  letter-spacing: -0.035em;
+}
+
+.arrival-message {
+  margin: 9px 0 19px;
+  color: #aebbd0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.arrival-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.arrival-inspect-button {
+  border-color: rgba(220, 194, 143, 0.48);
+  color: #f6e5c4;
+  background: rgba(94, 67, 32, 0.38);
+}
+
+.arrival-postcard-button {
+  color: #dceaff;
+  background: rgba(48, 77, 118, 0.34);
+}
+
+.arrival-dismiss {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(187, 208, 238, 0.16);
+  border-radius: 50%;
+  color: #c2d0e4;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes voyage-pulse {
+  0%, 100% { opacity: 0.62; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+
+@keyframes arrival-banner-in {
+  from { opacity: 0; filter: blur(8px); transform: translate(-50%, -47%) scale(0.96); }
+  to { opacity: 1; filter: blur(0); transform: translate(-50%, -50%) scale(1); }
+}
+
 @media (max-width: 700px) {
   .sky-stage-explorer {
     top: 2px;
@@ -3386,5 +3558,25 @@ body.universe-sky-expanded {
     min-height: 32px;
     padding: 0 9px;
     font-size: 9px;
+  }
+
+  .voyage-hud {
+    bottom: 10px;
+    gap: 7px;
+    padding-left: 10px;
+  }
+
+  .voyage-distance {
+    font-size: 9px;
+  }
+
+  .warp-speed-button {
+    min-height: 29px;
+    padding: 0 9px;
+    font-size: 9px;
+  }
+
+  .arrival-banner {
+    padding: 24px 19px 18px;
   }
 }

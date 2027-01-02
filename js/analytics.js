@@ -5,9 +5,11 @@ import {
   getCompletedFocusMs,
   getFocusForRange,
   getSessionFocusInRange,
+  getSessionFocusMs,
   getSessionIntervals,
   getStreakStats,
 } from "./focus-stats.js";
+import { UNIVERSE_STAGES } from "./universe-catalog.js";
 
 const SUBJECTS = ["Physics", "Chemistry", "Biology", "Mathematics"];
 const SUBJECT_COLORS = {
@@ -18,18 +20,41 @@ const SUBJECT_COLORS = {
 };
 const HOURS_IN_MS = 60 * 60 * 1000;
 const MONTH_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "long" });
-const ACHIEVEMENTS = [
+const SESSION_ACHIEVEMENTS = [
   { id: "first-session", title: "First Session", metric: "sessions", target: 1 },
   { id: "ten-sessions", title: "Ten Sessions", metric: "sessions", target: 10 },
   { id: "fifty-sessions", title: "Fifty Sessions", metric: "sessions", target: 50 },
   { id: "hundred-sessions", title: "Hundred Sessions", metric: "sessions", target: 100 },
-  { id: "first-hour", title: "First Hour", metric: "hours", target: 1 },
-  { id: "first-light", title: "First Light", metric: "hours", target: 5 },
-  { id: "constellations", title: "Constellations", metric: "hours", target: 20 },
-  { id: "nebula", title: "Nebula", metric: "hours", target: 50 },
-  { id: "solar-systems", title: "Solar Systems", metric: "hours", target: 100 },
-  { id: "galaxy", title: "Galaxy", metric: "hours", target: 200 },
 ];
+const UNIVERSE_ACHIEVEMENTS = UNIVERSE_STAGES.flatMap((stage) => {
+  const collectionNames = stage.collectibles.map((item) => item.name);
+  const stageDescription = stage.startHours === 0
+    ? `Begin a focused session to form ${stage.name}.`
+    : `Reach ${formatAchievementHours(stage.startHours)} of focus to form ${stage.name}` +
+      (collectionNames.length
+        ? ` and discover ${formatAchievementList(collectionNames)}.`
+        : ".");
+  const stageAchievement = {
+    id: `universe-${stage.id}`,
+    title: stage.name,
+    metric: "hours",
+    target: stage.startHours,
+    requiresFocus: stage.startHours === 0,
+    description: stageDescription,
+  };
+  const finalAchievement = stage.finalMilestone
+    ? [{
+        id: `universe-${stage.id}-final`,
+        title: stage.finalMilestone.name,
+        metric: "hours",
+        target: stage.targetHours,
+        description:
+          `Reach ${formatAchievementHours(stage.targetHours)} of focus to complete ${stage.finalMilestone.name}.`,
+      }]
+    : [];
+  return [stageAchievement, ...finalAchievement];
+});
+const ACHIEVEMENTS = [...SESSION_ACHIEVEMENTS, ...UNIVERSE_ACHIEVEMENTS];
 
 const elements = {
   view: document.getElementById("analytics-view"),
@@ -147,7 +172,7 @@ function refreshAnalytics() {
     renderStreak(getStreakStats(sessions, now));
     renderSubjectBreakdown(sessions, ranges.month, now);
     renderYearlyOverview(sessions, selectedYear, now);
-    renderAchievements(data.completedSessions);
+    renderAchievements(data, now);
     elements.feedback.hidden = true;
   } catch (error) {
     console.error(error);
@@ -719,15 +744,20 @@ function changeYear(offset) {
   refreshAnalytics();
 }
 
-function renderAchievements(completedSessions) {
-  const completedHours = getCompletedFocusMs(completedSessions) / HOURS_IN_MS;
+function renderAchievements(data, now) {
+  const completedSessions = data.completedSessions;
+  const activeFocusMs = data.activeSession
+    ? getSessionFocusMs(data.activeSession, now)
+    : 0;
   const metrics = {
     sessions: completedSessions.length,
-    hours: completedHours,
+    hours: (getCompletedFocusMs(completedSessions) + activeFocusMs) / HOURS_IN_MS,
   };
-  const unlockedCount = ACHIEVEMENTS.filter(
-    (achievement) => metrics[achievement.metric] >= achievement.target
-  ).length;
+  const isUnlocked = (achievement) =>
+    achievement.requiresFocus
+      ? metrics.hours > 0
+      : metrics[achievement.metric] >= achievement.target;
+  const unlockedCount = ACHIEVEMENTS.filter(isUnlocked).length;
 
   elements.achievementTotal.textContent =
     `${unlockedCount} of ${ACHIEVEMENTS.length} unlocked`;
@@ -735,8 +765,10 @@ function renderAchievements(completedSessions) {
 
   ACHIEVEMENTS.forEach((achievement) => {
     const current = metrics[achievement.metric];
-    const progress = Math.min(1, current / achievement.target);
-    const isUnlocked = progress >= 1;
+    const progress = achievement.requiresFocus
+      ? Math.min(1, current > 0 ? 1 : 0)
+      : Math.min(1, current / achievement.target);
+    const unlocked = isUnlocked(achievement);
     const isSessionAchievement = achievement.metric === "sessions";
     const currentLabel = isSessionAchievement
       ? String(Math.floor(current))
@@ -746,12 +778,12 @@ function renderAchievements(completedSessions) {
       : formatAchievementHours(achievement.target);
 
     const card = document.createElement("article");
-    card.className = `achievement-card${isUnlocked ? " is-unlocked" : ""}`;
+    card.className = `achievement-card${unlocked ? " is-unlocked" : ""}`;
 
     const symbol = document.createElement("span");
     symbol.className = "achievement-symbol";
     symbol.setAttribute("aria-hidden", "true");
-    symbol.textContent = isUnlocked ? "✦" : "·";
+    symbol.textContent = unlocked ? "✦" : "·";
 
     const heading = document.createElement("div");
     heading.className = "achievement-heading";
@@ -759,14 +791,15 @@ function renderAchievements(completedSessions) {
     title.textContent = achievement.title;
     const status = document.createElement("span");
     status.className = "achievement-status";
-    status.textContent = isUnlocked ? "Unlocked" : "In progress";
+    status.textContent = unlocked ? "Unlocked" : "In progress";
     heading.append(title, status);
 
     const description = document.createElement("p");
     description.className = "achievement-description";
-    description.textContent = isSessionAchievement
-      ? `Complete ${achievement.target} ${achievement.target === 1 ? "session" : "sessions"}.`
-      : `Accumulate ${targetLabel} of focus time.`;
+    description.textContent = achievement.description ||
+      (isSessionAchievement
+        ? `Complete ${achievement.target} ${achievement.target === 1 ? "session" : "sessions"}.`
+        : `Accumulate ${targetLabel} of focus time.`);
 
     const track = document.createElement("div");
     track.className = "achievement-progress-track";
@@ -782,13 +815,23 @@ function renderAchievements(completedSessions) {
 
     const progressLabel = document.createElement("span");
     progressLabel.className = "achievement-progress-label";
-    progressLabel.textContent = isSessionAchievement
-      ? `${currentLabel} / ${targetLabel} ${achievement.target === 1 ? "session" : "sessions"}`
-      : `${currentLabel} / ${targetLabel} of focus`;
+    progressLabel.textContent = achievement.requiresFocus
+      ? current > 0
+        ? "First focus recorded"
+        : "Starts with your first focus"
+      : isSessionAchievement
+        ? `${currentLabel} / ${targetLabel} ${achievement.target === 1 ? "session" : "sessions"}`
+        : `${currentLabel} / ${targetLabel} of focus`;
 
     card.append(symbol, heading, description, track, progressLabel);
     elements.achievementGrid.appendChild(card);
   });
+}
+
+function formatAchievementList(items) {
+  if (items.length < 2) return items[0] || "";
+  if (items.length === 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 function formatAchievementHours(hours) {
