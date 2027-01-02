@@ -323,7 +323,9 @@
               <div class="sky-controls" data-sky-ui>
                 <button class="sky-expand-button" type="button" data-sky-expand>Expand sky</button>
                 <button class="sky-exit-button" type="button" data-sky-exit hidden>Exit full sky</button>
+                <button class="sky-return-live" type="button" data-sky-return-live hidden>Return to live progress</button>
               </div>
+              <nav class="sky-stage-explorer" data-stage-explorer aria-label="Preview an unlocked universe stage" hidden></nav>
               <nav class="sky-quick-jumps" data-sky-quick-jumps aria-label="Jump to an unlocked celestial object" hidden></nav>
               <section class="sky-inspector" data-sky-inspector aria-label="Celestial object inspection" aria-live="polite" hidden>
                 <button class="sky-inspector-close" type="button" data-sky-inspector-close aria-label="Close inspection">×</button>
@@ -367,7 +369,7 @@
                 <p class="eyebrow">Discoveries</p>
                 <h2 id="celestial-collection-title">Celestial Collection</h2>
               </div>
-              <strong class="collection-total" id="collection-total">0 of 8 collected</strong>
+              <strong class="collection-total" id="collection-total">0 of 10 collected</strong>
             </div>
             <p class="collection-description">Objects are discovered as your universe reaches new milestones.</p>
             <div class="celestial-collection-grid" id="celestial-collection-grid"></div>
@@ -659,7 +661,6 @@
           </div>
         </section>
       </div>
-    <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./js/sync.js"></script>
     <script type="module" src="./js/app.js"></script>

@@ -2305,12 +2305,6 @@ body.universe-sky-expanded {
   isolation: isolate;
 }
 
-.celestial-art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .celestial-card.is-locked .celestial-art {
   filter: grayscale(0.72);
   opacity: 0.46;
@@ -2427,18 +2421,6 @@ body.universe-sky-expanded {
   content: none;
 }
 
-.celestial-art svg,
-.celestial-art img {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.celestial-art img {
-  object-fit: cover;
-  background: #02040a;
-}
-
 .celestial-card.is-locked .celestial-art {
   filter: saturate(0.68);
   opacity: 0.72;
@@ -2481,16 +2463,10 @@ body.universe-sky-expanded {
   box-shadow: inset 0 0 42px rgba(89, 134, 218, 0.11), 0 0 32px rgba(77, 132, 226, 0.09);
 }
 
-.specimen-art svg,
-.specimen-art img {
+.specimen-art canvas {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.specimen-art img {
-  object-fit: contain;
-  background: #02040a;
 }
 
 .specimen-copy p {
@@ -3287,5 +3263,128 @@ body.universe-sky-expanded {
 
   .time-atmosphere {
     transition: none;
+  }
+}
+
+.stage-cosmos {
+  background: #02040a;
+}
+
+.cosmic-scene-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.cosmic-scene-canvas:active {
+  cursor: grabbing;
+}
+
+.cosmic-visual::after {
+  display: none;
+  content: none;
+}
+
+.sky-return-live,
+.sky-stage-jump {
+  min-height: 34px;
+  border: 1px solid rgba(216, 193, 151, 0.34);
+  border-radius: 999px;
+  padding: 0 12px;
+  color: #f1dfbd;
+  background: rgba(28, 22, 17, 0.78);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.sky-return-live:hover,
+.sky-stage-jump:hover,
+.sky-stage-jump[aria-pressed="true"] {
+  border-color: rgba(251, 210, 145, 0.7);
+  background: rgba(84, 57, 31, 0.76);
+}
+
+.sky-return-live[hidden],
+.sky-stage-explorer[hidden] {
+  display: none;
+}
+
+.sky-stage-explorer {
+  position: absolute;
+  z-index: 4;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  max-width: calc(100% - 320px);
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.sky-stage-jump {
+  min-height: 32px;
+  border-color: rgba(195, 211, 239, 0.2);
+  padding: 0 10px;
+  color: #d7e4f6;
+  background: rgba(8, 15, 29, 0.76);
+  font-size: 9px;
+}
+
+.sky-stage-explorer,
+.sky-quick-jumps {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sky-stage-explorer::-webkit-scrollbar,
+.sky-quick-jumps::-webkit-scrollbar {
+  display: none;
+}
+
+.sky-controls {
+  z-index: 5;
+}
+
+.celestial-art,
+.specimen-art {
+  overflow: hidden;
+  background: #02040a;
+}
+
+.celestial-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 700px) {
+  .sky-stage-explorer {
+    top: 2px;
+    right: 8px;
+    left: 8px;
+    max-width: none;
+    gap: 5px;
+  }
+
+  .sky-stage-jump {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 8px;
+  }
+
+  .sky-controls {
+    top: 10px;
+    right: 10px;
+  }
+
+  .sky-return-live {
+    min-height: 32px;
+    padding: 0 9px;
+    font-size: 9px;
   }
 }
